@@ -148,6 +148,36 @@ OPENROUTER_TOOLS = [
 ]
 
 
+def validate_tool_arguments(name, arguments):
+    schema = next(
+        (tool["input_schema"] for tool in TOOLS if tool["name"] == name),
+        None,
+    )
+
+    if schema is None:
+        raise ValueError("Unsupported tool.")
+
+    if not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be an object.")
+
+    properties = schema["properties"]
+
+    if set(arguments) - set(properties):
+        raise ValueError("Unexpected tool arguments.")
+
+    if set(schema.get("required", [])) - set(arguments):
+        raise ValueError("Missing required tool arguments.")
+
+    for key, value in arguments.items():
+        field = properties[key]
+
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("Invalid tool argument.")
+
+        if "enum" in field and value not in field["enum"]:
+            raise ValueError("Invalid tool argument choice.")
+
+
 def _format_prompt_overrides(overrides):
     """Format tenant-owned prompt customizations predictably."""
     if not isinstance(overrides, dict) or not overrides:
@@ -278,6 +308,8 @@ class OpenRouterAgent:
         self.client = OpenAI(
             base_url=settings.OPENROUTER_BASE_URL,
             api_key=settings.OPENROUTER_API_KEY,
+            timeout=30.0,
+            max_retries=1,
         )
 
     @staticmethod
@@ -375,6 +407,9 @@ class OpenRouterAgent:
         tool_calls = getattr(message, "tool_calls", None) or []
 
         if tool_calls:
+            if len(tool_calls) != 1:
+                raise ValueError("Multiple tool calls are unsupported.")
+
             tool_call = tool_calls[0]
 
             try:
@@ -384,6 +419,11 @@ class OpenRouterAgent:
 
             if not isinstance(tool_args, dict):
                 raise ValueError("OpenRouter tool arguments must be a JSON object.")
+
+            validate_tool_arguments(
+                tool_call.function.name,
+                tool_args,
+            )
 
             return AgentResponse(
                 action="tool_call",

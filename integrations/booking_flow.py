@@ -48,6 +48,17 @@ def merge_pending_state(conversation, updates, awaiting=True):
     """Merge booking details into Conversation.pending_intent_state."""
     state = dict(conversation.pending_intent_state or {})
 
+    changed_preferences = any(
+        key in updates
+        and updates[key] not in (None, "")
+        and updates[key] != state.get(key)
+        for key in ("service_name", "date", "time_preference")
+    )
+
+    if changed_preferences:
+        for key in ("offered_slots", "slot_start", "slot_end"):
+            state.pop(key, None)
+
     for key, value in updates.items():
         if value not in (None, ""):
             state[key] = value

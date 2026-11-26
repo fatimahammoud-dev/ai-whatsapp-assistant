@@ -1,9 +1,11 @@
+from datetime import datetime
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from bookings.models import Booking, Service
-from conversations.models import Conversation, EndUser
+from conversations.models import Conversation, EndUser, Message
 from integrations.agent.base import AgentResponse
 from integrations.tasks import process_buffered_messages
 from integrations.views import _resolve_whatsapp_context
@@ -152,6 +154,28 @@ def test_three_turn_booking_flow_persists_and_clears_state(
                 },
             )
 
+    frozen_now = datetime(
+        2026,
+        10,
+        11,
+        10,
+        0,
+        tzinfo=ZoneInfo("Asia/Beirut"),
+    )
+
+    monkeypatch.setattr(
+        "django.utils.timezone.now",
+        lambda: frozen_now,
+    )
+
+    def inbound_message(text):
+        return Message.objects.create(
+            conversation=conversation,
+            direction=Message.Direction.INBOUND,
+            message_type="text",
+            content=text,
+        )
+
     agent = MultiTurnAgent()
     send_mock = Mock()
 
@@ -168,7 +192,7 @@ def test_three_turn_booking_flow_persists_and_clears_state(
     process_buffered_messages(
         tenant_id=tenant.pk,
         end_user_id=end_user.pk,
-        concatenated_messages="I want a Consultation",
+        messages=[inbound_message("I want a Consultation")],
     )
 
     conversation.refresh_from_db()
@@ -183,7 +207,7 @@ def test_three_turn_booking_flow_persists_and_clears_state(
     process_buffered_messages(
         tenant_id=tenant.pk,
         end_user_id=end_user.pk,
-        concatenated_messages="Monday afternoon",
+        messages=[inbound_message("Monday afternoon")],
     )
 
     conversation.refresh_from_db()
@@ -201,7 +225,7 @@ def test_three_turn_booking_flow_persists_and_clears_state(
     process_buffered_messages(
         tenant_id=tenant.pk,
         end_user_id=end_user.pk,
-        concatenated_messages="The first one works",
+        messages=[inbound_message("The first one works")],
     )
 
     conversation.refresh_from_db()
@@ -218,3 +242,11 @@ def test_three_turn_booking_flow_persists_and_clears_state(
     assert conversation.pending_intent_state == {}
 
     assert send_mock.call_count == 3
+
+    local_start = booking.scheduled_start.astimezone(ZoneInfo(tenant.timezone))
+
+    send_mock.assert_called_with(
+        conversation,
+        "Your appointment has been booked successfully for "
+        f"{local_start:%Y-%m-%d %H:%M}.",
+    )
