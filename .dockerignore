@@ -12,3 +12,7 @@ db.sqlite3
 .coverage
 htmlcov
 staticfiles
+.env.*
+**/.env
+**/.env.*
+*.backup

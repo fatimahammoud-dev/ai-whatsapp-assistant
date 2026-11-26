@@ -61,7 +61,9 @@ def _merge_intervals(intervals):
     return merged
 
 
-def compute_available_slots(tenant, service, date_range) -> list[TimeSlot]:
+def compute_available_slots(
+    tenant, service, date_range, not_before=None
+) -> list[TimeSlot]:
     """Compute real appointment availability for a tenant and date range.
 
     The requested range is treated as half-open: [start, end).
@@ -99,8 +101,8 @@ def compute_available_slots(tenant, service, date_range) -> list[TimeSlot]:
         Booking.objects.filter(
             tenant=tenant,
             status=Booking.Status.CONFIRMED,
-            scheduled_start__lt=range_end,
-            scheduled_end__gt=range_start,
+            scheduled_start__lt=range_end + buffer,
+            scheduled_end__gt=range_start - buffer,
         ).order_by("scheduled_start")
     )
 
@@ -118,10 +120,7 @@ def compute_available_slots(tenant, service, date_range) -> list[TimeSlot]:
         if provider is not None:
             external_busy_intervals = provider.get_busy_intervals(
                 calendar_connection,
-                TimeSlot(
-                    start=range_start,
-                    end=range_end,
-                ),
+                TimeSlot(start=range_start - buffer, end=range_end + buffer),
             )
 
     available_slots = []
@@ -239,40 +238,35 @@ def compute_available_slots(tenant, service, date_range) -> list[TimeSlot]:
 
         current_date += timedelta(days=1)
 
+    if not_before is not None:
+        minimum_start = _to_tenant_timezone(not_before, tenant_timezone)
+        available_slots = [
+            slot for slot in available_slots if slot.start >= minimum_start
+        ]
+
     return available_slots
 
 
 def check_availability(tenant, date_range) -> list[TimeSlot]:
-    """Return real computed availability for the tenant.
-
-    When no range is supplied, use the next seven tenant-local calendar days.
-    A service is not selected by the mock agent yet, so the tenant's default
-    slot duration is used.
-    """
-    minimum_start = None
+    """Return future slots; propagate calendar lookup failures."""
+    now = timezone.now()
 
     if date_range is None:
         tenant_timezone = ZoneInfo(tenant.timezone)
-        minimum_start = timezone.now().astimezone(tenant_timezone)
-
+        local_now = now.astimezone(tenant_timezone)
         range_start = datetime.combine(
-            minimum_start.date(),
+            local_now.date(),
             time.min,
             tzinfo=tenant_timezone,
         )
-
         date_range = TimeSlot(
             start=range_start,
             end=range_start + timedelta(days=7),
         )
 
-    slots = compute_available_slots(
+    return compute_available_slots(
         tenant=tenant,
         service=None,
         date_range=date_range,
+        not_before=now,
     )
-
-    if minimum_start is not None:
-        slots = [slot for slot in slots if slot.start >= minimum_start]
-
-    return slots

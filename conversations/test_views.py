@@ -219,3 +219,125 @@ def test_conversation_detail_requires_login(client):
 
     assert response.status_code == 302
     assert "/login/" in response.url
+
+
+@pytest.mark.django_db
+def test_user_without_tenant_cannot_list_conversations(client):
+    tenant = Tenant.objects.create(
+        business_name="Private Clinic",
+        vertical="doctor",
+    )
+    create_conversation(
+        tenant=tenant,
+        phone_number="+96170123451",
+        display_name="Private Client",
+    )
+    user = create_staff_user(
+        username="unassigned-staff",
+        tenant=None,
+    )
+
+    client.force_login(user)
+    response = client.get(reverse("conversation-list"))
+
+    assert response.status_code == 200
+    assert not response.context["conversations"].exists()
+    assert "Private Client" not in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_user_without_tenant_cannot_open_conversation(client):
+    tenant = Tenant.objects.create(
+        business_name="Private Clinic",
+        vertical="doctor",
+    )
+    conversation = create_conversation(
+        tenant=tenant,
+        phone_number="+96170123452",
+    )
+    user = create_staff_user(
+        username="unassigned-staff",
+        tenant=None,
+    )
+
+    client.force_login(user)
+    response = client.get(
+        reverse(
+            "conversation-detail",
+            kwargs={"pk": conversation.pk},
+        )
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_conversation_message_html_is_escaped(client):
+    tenant = Tenant.objects.create(
+        business_name="Test Clinic",
+        vertical="doctor",
+    )
+    user = create_staff_user(
+        username="staff",
+        tenant=tenant,
+    )
+    conversation = create_conversation(
+        tenant=tenant,
+        phone_number="+96170123453",
+    )
+    payload = "<script>alert(1)</script>"
+
+    Message.objects.create(
+        conversation=conversation,
+        direction=Message.Direction.INBOUND,
+        message_type=Message.MessageType.TEXT,
+        content=payload,
+    )
+
+    client.force_login(user)
+    response = client.get(
+        reverse(
+            "conversation-detail",
+            kwargs={"pk": conversation.pk},
+        )
+    )
+
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert payload not in content
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in content
+
+
+@pytest.mark.django_db
+def test_conversation_client_name_html_is_escaped(client):
+    tenant = Tenant.objects.create(
+        business_name="Test Clinic",
+        vertical="doctor",
+    )
+    user = create_staff_user(
+        username="staff",
+        tenant=tenant,
+    )
+    payload = "<script>alert(2)</script>"
+    conversation = create_conversation(
+        tenant=tenant,
+        phone_number="+96170123454",
+        display_name=payload,
+    )
+
+    client.force_login(user)
+
+    urls = [
+        reverse("conversation-list"),
+        reverse(
+            "conversation-detail",
+            kwargs={"pk": conversation.pk},
+        ),
+    ]
+
+    for url in urls:
+        response = client.get(url)
+        assert response.status_code == 200
+        content = response.content.decode()
+        assert payload not in content
+        assert "&lt;script&gt;alert(2)&lt;/script&gt;" in content
