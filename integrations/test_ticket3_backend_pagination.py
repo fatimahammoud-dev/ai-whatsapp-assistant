@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
@@ -54,7 +54,9 @@ def test_rejection_searches_after_last_offered_day(monkeypatch):
     monkeypatch.setattr("integrations.tasks.dispatch_tool", fake_dispatch)
     monkeypatch.setattr("integrations.tasks.send_text_message", Mock())
 
-    process_buffered_messages(tenant.pk, user.pk, "Other options?")
+    process_buffered_messages(
+        tenant.pk, user.pk, [_persist_inbound(tenant, user, "Other options?")]
+    )
 
     assert captured["range"].start.date().isoformat() == "2026-10-23"
     assert captured["range"].end.date().isoformat() == "2026-10-30"
@@ -105,7 +107,9 @@ def test_explicit_date_overrides_next_options(monkeypatch):
     monkeypatch.setattr("integrations.tasks.dispatch_tool", fake_dispatch)
     monkeypatch.setattr("integrations.tasks.send_text_message", Mock())
 
-    process_buffered_messages(tenant.pk, user.pk, "November 5 instead")
+    process_buffered_messages(
+        tenant.pk, user.pk, [_persist_inbound(tenant, user, "November 5 instead")]
+    )
 
     assert captured["range"].start.date().isoformat() == "2026-11-05"
     assert captured["range"].end.date().isoformat() == "2026-11-06"
@@ -162,7 +166,7 @@ def test_empty_availability_clears_old_slots(monkeypatch):
     process_buffered_messages(
         tenant.pk,
         user.pk,
-        "Other available times?",
+        [_persist_inbound(tenant, user, "Other available times?")],
     )
 
     conversation.refresh_from_db()
@@ -234,7 +238,7 @@ def test_formatter_failure_uses_backend_fallback(monkeypatch, settings):
     process_buffered_messages(
         tenant.pk,
         user.pk,
-        "Available appointments?",
+        [_persist_inbound(tenant, user, "Available appointments?")],
     )
 
     assert send_mock.call_count == 1
@@ -242,3 +246,19 @@ def test_formatter_failure_uses_backend_fallback(monkeypatch, settings):
     sent_text = send_mock.call_args.args[1]
 
     assert "2026-10-20 10:00" in sent_text
+
+
+def _persist_inbound(tenant, user, content):
+    from conversations.models import Conversation, Message
+
+    conversation = Conversation.objects.get(
+        tenant=tenant,
+        end_user=user,
+    )
+
+    return Message.objects.create(
+        conversation=conversation,
+        direction=Message.Direction.INBOUND,
+        message_type=Message.MessageType.TEXT,
+        content=content,
+    )

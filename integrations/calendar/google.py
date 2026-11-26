@@ -1,6 +1,7 @@
 """Google Calendar provider."""
 
 import hashlib
+from datetime import datetime
 from urllib.error import HTTPError
 from urllib.parse import quote
 
@@ -10,7 +11,6 @@ from integrations.calendar.base import (
     CalendarProvider,
     CalendarProviderError,
     TimeSlot,
-    parse_datetime,
     token_text,
 )
 from integrations.calendar.http import request_json
@@ -60,18 +60,42 @@ class GoogleCalendarProvider(CalendarProvider):
             },
         )
 
-        calendar_data = payload.get("calendars", {}).get(
+        calendars = payload.get("calendars") if isinstance(payload, dict) else None
+
+        if not isinstance(calendars, dict):
+            raise CalendarProviderError("Invalid Google Calendar free/busy response.")
+
+        calendar_data = calendars.get(
             connection.external_calendar_id,
-            {},
         )
 
-        return [
-            TimeSlot(
-                start=parse_datetime(interval["start"]),
-                end=parse_datetime(interval["end"]),
+        if (
+            not isinstance(calendar_data, dict)
+            or calendar_data.get("errors")
+            or not isinstance(calendar_data.get("busy"), list)
+        ):
+            raise CalendarProviderError(
+                "Google Calendar free/busy lookup failed for the calendar."
             )
-            for interval in calendar_data.get("busy", [])
-        ]
+
+        intervals = []
+
+        for interval in calendar_data["busy"]:
+            try:
+                start = datetime.fromisoformat(interval["start"].replace("Z", "+00:00"))
+                end = datetime.fromisoformat(interval["end"].replace("Z", "+00:00"))
+
+                if start.utcoffset() is None or end.utcoffset() is None or end <= start:
+                    raise ValueError("Invalid busy interval.")
+
+                intervals.append(TimeSlot(start=start, end=end))
+
+            except (KeyError, TypeError, ValueError, AttributeError):
+                raise CalendarProviderError(
+                    "Invalid Google Calendar busy interval."
+                ) from None
+
+        return intervals
 
     def create_event(self, connection, slot, summary, *, idempotency_key=None) -> str:
         token = self.access_token(connection)

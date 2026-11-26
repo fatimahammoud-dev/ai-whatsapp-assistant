@@ -1,7 +1,8 @@
-﻿from datetime import datetime, timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.db import transaction
 from django.utils import timezone
 
 from bookings.models import Booking, Service
@@ -166,7 +167,22 @@ def test_availability_unions_internal_and_external_busy_intervals(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_create_booking_saves_external_event_id(monkeypatch):
+def test_create_booking_saves_external_event_id(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    monkeypatch.setattr(
+        timezone,
+        "now",
+        lambda: datetime(2026, 9, 30, tzinfo=ZoneInfo("Asia/Beirut")),
+    )
+    monkeypatch.setattr(
+        "integrations.tools.availability.get_calendar_provider",
+        lambda connection: type(
+            "FreeCalendar",
+            (),
+            {"get_busy_intervals": lambda self, connection, date_range: []},
+        )(),
+    )
     tenant = Tenant.objects.create(
         business_name="Calendar Clinic",
         vertical=Tenant.Vertical.DOCTOR,
@@ -214,12 +230,13 @@ def test_create_booking_saves_external_event_id(monkeypatch):
         lambda connection: FakeProvider(),
     )
 
-    booking = create_booking(
-        tenant=tenant,
-        end_user=end_user,
-        slot=slot,
-        service=service,
-    )
+    with django_capture_on_commit_callbacks(execute=True):
+        booking = create_booking(
+            tenant=tenant,
+            end_user=end_user,
+            slot=slot,
+            service=service,
+        )
 
     booking.refresh_from_db()
 
@@ -227,7 +244,22 @@ def test_create_booking_saves_external_event_id(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_external_calendar_failure_keeps_internal_booking(monkeypatch):
+def test_external_calendar_failure_keeps_internal_booking(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    monkeypatch.setattr(
+        timezone,
+        "now",
+        lambda: datetime(2026, 9, 30, tzinfo=ZoneInfo("Asia/Beirut")),
+    )
+    monkeypatch.setattr(
+        "integrations.tools.availability.get_calendar_provider",
+        lambda connection: type(
+            "FreeCalendar",
+            (),
+            {"get_busy_intervals": lambda self, connection, date_range: []},
+        )(),
+    )
     tenant = Tenant.objects.create(
         business_name="Calendar Clinic",
         vertical=Tenant.Vertical.DOCTOR,
@@ -272,15 +304,127 @@ def test_external_calendar_failure_keeps_internal_booking(monkeypatch):
         lambda connection: FailingProvider(),
     )
 
-    booking = create_booking(
-        tenant=tenant,
-        end_user=end_user,
-        slot=slot,
-        service=service,
-    )
+    with django_capture_on_commit_callbacks(execute=True):
+        booking = create_booking(
+            tenant=tenant,
+            end_user=end_user,
+            slot=slot,
+            service=service,
+        )
 
     booking.refresh_from_db()
 
     assert Booking.objects.filter(pk=booking.pk).exists()
     assert booking.status == Booking.Status.CONFIRMED
     assert booking.external_event_id == ""
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "scenario",
+    ["rollback", "unexpected_error", "availability_error", "success"],
+)
+def test_calendar_transaction_safety(monkeypatch, caplog, scenario):
+    tz = ZoneInfo("Asia/Beirut")
+
+    monkeypatch.setattr(
+        timezone,
+        "now",
+        lambda: datetime(2026, 9, 30, tzinfo=tz),
+    )
+
+    tenant = Tenant.objects.create(
+        business_name="Transaction Clinic",
+        vertical=Tenant.Vertical.DOCTOR,
+        timezone="Asia/Beirut",
+        working_hours={"thu": ["09:00", "17:00"]},
+        booking_buffer_minutes=0,
+    )
+
+    service = Service.objects.create(
+        tenant=tenant,
+        name="Consultation",
+        duration_minutes=30,
+    )
+
+    end_user = EndUser.objects.create(
+        tenant=tenant,
+        phone_number="+96170666666",
+    )
+
+    _calendar_connection(tenant)
+
+    slot = TimeSlot(
+        start=datetime(2026, 10, 1, 9, tzinfo=tz),
+        end=datetime(2026, 10, 1, 9, 30, tzinfo=tz),
+    )
+
+    calls = []
+
+    class FakeProvider:
+        def get_busy_intervals(self, connection, date_range):
+            if scenario == "availability_error":
+                raise CalendarProviderError("lookup failed")
+            return []
+
+        def create_event(self, connection, received_slot, summary):
+            assert not transaction.get_connection().in_atomic_block
+            assert Booking.objects.filter(
+                tenant=tenant,
+                status=Booking.Status.CONFIRMED,
+            ).exists()
+
+            calls.append(received_slot)
+
+            if scenario == "unexpected_error":
+                raise RuntimeError("sensitive-test-marker")
+
+            return "external-event-verified"
+
+    provider = FakeProvider()
+
+    monkeypatch.setattr(
+        "integrations.tools.availability.get_calendar_provider",
+        lambda connection: provider,
+    )
+
+    monkeypatch.setattr(
+        "integrations.tools.booking.get_calendar_provider",
+        lambda connection: provider,
+    )
+
+    def book():
+        return create_booking(tenant, end_user, slot, service)
+
+    if scenario == "rollback":
+        with pytest.raises(RuntimeError, match="rollback requested"):
+            with transaction.atomic():
+                book()
+                assert calls == []
+                raise RuntimeError("rollback requested")
+
+        assert calls == []
+        assert not Booking.objects.filter(tenant=tenant).exists()
+
+    elif scenario == "availability_error":
+        with pytest.raises(CalendarProviderError):
+            book()
+
+        assert calls == []
+        assert not Booking.objects.filter(tenant=tenant).exists()
+
+    else:
+        with transaction.atomic():
+            booking = book()
+            assert calls == []
+
+        booking.refresh_from_db()
+
+        assert calls == [slot]
+        assert booking.status == Booking.Status.CONFIRMED
+
+        if scenario == "unexpected_error":
+            assert booking.external_event_id == ""
+            assert "sensitive-test-marker" not in caplog.text
+        else:
+            assert booking.external_event_id == "external-event-verified"

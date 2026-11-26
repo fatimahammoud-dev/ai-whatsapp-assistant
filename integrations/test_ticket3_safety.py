@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
@@ -52,8 +52,12 @@ def test_repeated_empty_search_moves_forward(monkeypatch):
     monkeypatch.setattr("integrations.tasks.dispatch_tool", fake_dispatch)
     monkeypatch.setattr("integrations.tasks.send_text_message", Mock())
 
-    process_buffered_messages(tenant.pk, user.pk, "Other options?")
-    process_buffered_messages(tenant.pk, user.pk, "Any more?")
+    process_buffered_messages(
+        tenant.pk, user.pk, [_persist_inbound(tenant, user, "Other options?")]
+    )
+    process_buffered_messages(
+        tenant.pk, user.pk, [_persist_inbound(tenant, user, "Any more?")]
+    )
 
     assert len(ranges) == 2
     assert ranges[0].start.date().isoformat() == "2026-10-23"
@@ -123,8 +127,26 @@ def test_untrusted_ai_intro_never_reaches_customer(
     settings.OPENROUTER_API_KEY = "test-only-key"
     settings.OPENROUTER_MODEL = "test/model"
 
-    process_buffered_messages(tenant.pk, user.pk, "Available appointments?")
+    process_buffered_messages(
+        tenant.pk, user.pk, [_persist_inbound(tenant, user, "Available appointments?")]
+    )
 
     reply = sent.call_args.args[1]
     assert "2026-10-20 10:00" in reply
     assert untrusted_intro not in reply
+
+
+def _persist_inbound(tenant, user, content):
+    from conversations.models import Conversation, Message
+
+    conversation = Conversation.objects.get(
+        tenant=tenant,
+        end_user=user,
+    )
+
+    return Message.objects.create(
+        conversation=conversation,
+        direction=Message.Direction.INBOUND,
+        message_type=Message.MessageType.TEXT,
+        content=content,
+    )

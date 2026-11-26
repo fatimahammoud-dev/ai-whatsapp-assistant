@@ -9,6 +9,9 @@ from integrations.tools.availability import TimeSlot
 
 def _fake_conversation():
     return SimpleNamespace(
+        pk=303,
+        tenant_id=101,
+        end_user_id=202,
         tenant=SimpleNamespace(pk=101, timezone="UTC"),
         end_user=SimpleNamespace(
             pk=202,
@@ -17,6 +20,14 @@ def _fake_conversation():
         status="active",
         pending_intent_state={},
         save=Mock(),
+    )
+
+
+def _message(conversation, content):
+    return SimpleNamespace(
+        content=content,
+        conversation=conversation,
+        conversation_id=conversation.pk,
     )
 
 
@@ -63,7 +74,10 @@ def test_process_buffered_messages_sends_plain_agent_reply(
     process_buffered_messages(
         tenant_id=101,
         end_user_id=202,
-        concatenated_messages="Hello\nHow are you?",
+        messages=[
+            _message(conversation, "Hello"),
+            _message(conversation, "How are you?"),
+        ],
     )
 
     respond_mock.assert_called_once()
@@ -131,7 +145,7 @@ def test_process_buffered_messages_recognizes_tool_call(
     process_buffered_messages(
         tenant_id=101,
         end_user_id=202,
-        concatenated_messages="I want to book an appointment",
+        messages=[_message(conversation, "I want to book an appointment")],
     )
 
     respond_mock.assert_called_once()
@@ -171,7 +185,7 @@ def test_process_buffered_messages_stops_without_active_conversation(
     process_buffered_messages(
         tenant_id=101,
         end_user_id=202,
-        concatenated_messages="Hello",
+        messages=[],
     )
 
     respond_mock.assert_not_called()
@@ -209,7 +223,7 @@ def test_process_buffered_messages_uses_openrouter_when_configured(
     process_buffered_messages(
         tenant_id=101,
         end_user_id=202,
-        concatenated_messages="Hello Claude",
+        messages=[_message(conversation, "Hello Claude")],
     )
 
     respond_mock.assert_called_once()
@@ -218,3 +232,37 @@ def test_process_buffered_messages_uses_openrouter_when_configured(
         conversation,
         "Reply from LLM.",
     )
+
+
+def test_multiline_message_preserves_original_object(monkeypatch, settings):
+    settings.AGENT_BACKEND = "mock"
+    conversation = _fake_conversation()
+
+    original = _message(conversation, "Hello\nI need an appointment")
+    original.pk = 777
+    original.message_type = "text"
+
+    respond_mock = Mock(return_value=AgentResponse(action="reply", text="Hello"))
+    send_mock = Mock()
+
+    monkeypatch.setattr(
+        "integrations.tasks.MockAgent.respond",
+        respond_mock,
+    )
+    monkeypatch.setattr(
+        "integrations.tasks.send_text_message",
+        send_mock,
+    )
+
+    process_buffered_messages(
+        tenant_id=101,
+        end_user_id=202,
+        messages=[original],
+    )
+
+    actual = respond_mock.call_args.kwargs["messages"]
+    assert len(actual) == 1
+    assert actual[0] is original
+    assert actual[0].content == "Hello\nI need an appointment"
+    assert actual[0].pk == 777
+    send_mock.assert_called_once_with(conversation, "Hello")

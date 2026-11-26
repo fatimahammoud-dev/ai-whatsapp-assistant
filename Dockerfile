@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 FROM node:22-bookworm-slim AS assets-builder
 
 WORKDIR /app
@@ -18,7 +20,8 @@ ARG REQUIREMENTS_FILE=requirements.txt
 
 COPY requirements.txt requirements-dev.txt ./
 
-RUN pip install --no-cache-dir --prefix=/install -r "${REQUIREMENTS_FILE}"
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --timeout 120 --retries 10 --prefix=/install -r "${REQUIREMENTS_FILE}"
 
 
 FROM python:3.12-slim
