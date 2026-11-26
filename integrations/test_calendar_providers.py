@@ -1,10 +1,11 @@
-﻿from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
 from django.test import override_settings
 from django.utils import timezone
 
-from integrations.calendar.base import TimeSlot
+from integrations.calendar.base import CalendarProviderError, TimeSlot
 from integrations.calendar.google import GoogleCalendarProvider
 from integrations.calendar.outlook import OutlookCalendarProvider
 from integrations.calendar.registry import get_calendar_provider
@@ -340,3 +341,90 @@ def test_outlook_refreshes_expired_access_token(monkeypatch):
 
     assert captured["form"]["scope"] == ("offline_access Calendars.ReadWrite")
     assert captured["form"]["grant_type"] == "refresh_token"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        [],
+        {},
+        {"calendars": None},
+        {"calendars": {}},
+        {"calendars": {"calendar@example.com": {}}},
+        {"calendars": {"calendar@example.com": {"busy": None}}},
+        {
+            "calendars": {
+                "calendar@example.com": {
+                    "errors": [{"reason": "notFound"}],
+                    "busy": [],
+                }
+            }
+        },
+    ],
+)
+def test_google_rejects_invalid_free_busy_response(monkeypatch, payload):
+    connection = FakeConnection()
+    date_range = TimeSlot(
+        start=datetime(2026, 10, 1, 6, tzinfo=UTC),
+        end=datetime(2026, 10, 1, 12, tzinfo=UTC),
+    )
+
+    monkeypatch.setattr(
+        "integrations.calendar.google.request_json",
+        lambda *args, **kwargs: payload,
+    )
+
+    with pytest.raises(CalendarProviderError):
+        GoogleCalendarProvider().get_busy_intervals(connection, date_range)
+
+
+@pytest.mark.parametrize(
+    "interval",
+    [
+        {},
+        None,
+        {"start": "invalid", "end": "invalid"},
+        {
+            "start": "2026-10-01T08:00:00Z",
+            "end": "2026-10-01T07:00:00Z",
+        },
+        {
+            "start": "2026-10-01T07:00:00",
+            "end": "2026-10-01T08:00:00",
+        },
+    ],
+)
+def test_google_rejects_invalid_busy_interval(monkeypatch, interval):
+    connection = FakeConnection()
+    date_range = TimeSlot(
+        start=datetime(2026, 10, 1, 6, tzinfo=UTC),
+        end=datetime(2026, 10, 1, 12, tzinfo=UTC),
+    )
+
+    monkeypatch.setattr(
+        "integrations.calendar.google.request_json",
+        lambda *args, **kwargs: {
+            "calendars": {connection.external_calendar_id: {"busy": [interval]}}
+        },
+    )
+
+    with pytest.raises(CalendarProviderError):
+        GoogleCalendarProvider().get_busy_intervals(connection, date_range)
+
+
+def test_google_accepts_valid_empty_busy_list(monkeypatch):
+    connection = FakeConnection()
+    date_range = TimeSlot(
+        start=datetime(2026, 10, 1, 6, tzinfo=UTC),
+        end=datetime(2026, 10, 1, 12, tzinfo=UTC),
+    )
+
+    monkeypatch.setattr(
+        "integrations.calendar.google.request_json",
+        lambda *args, **kwargs: {
+            "calendars": {connection.external_calendar_id: {"busy": []}}
+        },
+    )
+
+    assert GoogleCalendarProvider().get_busy_intervals(connection, date_range) == []

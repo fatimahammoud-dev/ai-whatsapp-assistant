@@ -12,7 +12,12 @@ from tenants.models import Tenant
 
 
 @pytest.mark.django_db
-def test_check_availability_returns_real_computed_slots():
+def test_check_availability_returns_real_computed_slots(monkeypatch):
+    monkeypatch.setattr(
+        availability.timezone,
+        "now",
+        lambda: datetime(2026, 9, 27, tzinfo=datetime_timezone.utc),
+    )
     tenant = Tenant.objects.create(
         business_name="Real Availability Clinic",
         vertical="doctor",
@@ -125,10 +130,11 @@ def test_check_availability_uses_default_seven_day_range(monkeypatch):
         lambda: fixed_now,
     )
 
-    def fake_compute_available_slots(tenant, service, date_range):
+    def fake_compute_available_slots(tenant, service, date_range, not_before=None):
         captured["tenant"] = tenant
         captured["service"] = service
         captured["date_range"] = date_range
+        captured["not_before"] = not_before
         return []
 
     monkeypatch.setattr(
@@ -153,6 +159,7 @@ def test_check_availability_uses_default_seven_day_range(monkeypatch):
     )
 
     assert result == []
+    assert captured["not_before"] == fixed_now
     assert captured["tenant"] is tenant
     assert captured["service"] is None
     assert captured["date_range"].start == expected_start
@@ -160,7 +167,12 @@ def test_check_availability_uses_default_seven_day_range(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_check_availability_uses_default_weekday_working_hours():
+def test_check_availability_uses_default_weekday_working_hours(monkeypatch):
+    monkeypatch.setattr(
+        availability.timezone,
+        "now",
+        lambda: datetime(2026, 9, 27, tzinfo=datetime_timezone.utc),
+    )
     tenant = Tenant.objects.create(
         business_name="Default Hours Clinic",
         vertical="doctor",
@@ -200,4 +212,38 @@ def test_check_availability_uses_default_weekday_working_hours():
             end=datetime(2026, 9, 28, hour + 1, 0, tzinfo=tenant_timezone),
         )
         for hour in range(9, 17)
+    ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("explicit_range", [True, False])
+def test_check_availability_excludes_past_slots(monkeypatch, explicit_range):
+    tz = ZoneInfo("Asia/Beirut")
+    now = datetime(2026, 9, 28, 10, 15, tzinfo=tz)
+
+    monkeypatch.setattr(availability.timezone, "now", lambda: now)
+
+    tenant = Tenant.objects.create(
+        business_name="Future Slots Clinic",
+        vertical="doctor",
+        timezone="Asia/Beirut",
+        working_hours={"mon": ["09:00", "12:00"]},
+        default_slot_duration_minutes=60,
+        booking_buffer_minutes=0,
+    )
+
+    date_range = (
+        TimeSlot(
+            start=datetime(2026, 9, 28, 9, tzinfo=tz),
+            end=datetime(2026, 9, 28, 12, tzinfo=tz),
+        )
+        if explicit_range
+        else None
+    )
+
+    assert check_availability(tenant, date_range) == [
+        TimeSlot(
+            start=datetime(2026, 9, 28, 11, tzinfo=tz),
+            end=datetime(2026, 9, 28, 12, tzinfo=tz),
+        )
     ]
