@@ -2,6 +2,9 @@ import hashlib
 import hmac
 import json
 import logging
+import re
+from datetime import timedelta
+from functools import partial
 from secrets import compare_digest
 
 from django.conf import settings
@@ -12,13 +15,16 @@ from django.http import (
     HttpResponseForbidden,
     HttpResponseNotAllowed,
 )
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
+from conversations.handoff import prefer_escalated
 from conversations.models import Conversation, EndUser, Message
 from integrations.audio import (
     AudioTranscriptionError,
     transcribe_audio_message,
 )
+from integrations.models import InboundWork, OutboundDelivery
 from integrations.tasks import buffer_inbound_message
 from tenants.models import Tenant
 
@@ -97,23 +103,31 @@ def _resolve_whatsapp_context(payload):
     message_data = _extract_whatsapp_message(payload)
 
     try:
-        tenant = Tenant.objects.get(
+        tenant = Tenant.objects.select_for_update().get(
+            is_active=True,
             phone_number_id=message_data["phone_number_id"],
         )
     except Tenant.DoesNotExist:
         logger.warning(
-            "Ignoring WhatsApp webhook for unknown phone_number_id=%s",
-            message_data["phone_number_id"],
+            "Ignoring WhatsApp webhook for unrecognized business",
         )
         return None
 
-    end_user, _ = EndUser.objects.get_or_create(
-        tenant=tenant,
-        phone_number=message_data["sender_phone_number"],
+    sender = message_data["sender_phone_number"]
+    if not isinstance(sender, str) or not re.fullmatch(r"\+?[0-9]{1,15}", sender):
+        raise ValueError("Invalid sender")
+    digits = sender.lstrip("+")
+    identities = EndUser.objects.filter(
+        tenant=tenant, phone_number__in=[digits, "+" + digits]
     )
+    end_user = identities.filter(phone_number=sender).first() or identities.first()
+    if end_user is None:
+        end_user = EndUser.objects.create(tenant=tenant, phone_number=digits)
 
-    conversation = (
-        Conversation.objects.filter(
+    conversation = prefer_escalated(
+        tenant=tenant,
+        end_user=end_user,
+        fallback=lambda: Conversation.objects.filter(
             tenant=tenant,
             end_user=end_user,
             status__in=[
@@ -122,7 +136,7 @@ def _resolve_whatsapp_context(payload):
             ],
         )
         .order_by("-started_at")
-        .first()
+        .first(),
     )
 
     if conversation is None:
@@ -156,6 +170,117 @@ def _persist_inbound_message(payload, resolved_context):
     )
 
 
+def _items(payload):
+    entries = payload["entry"]
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Invalid entries")
+    for entry in entries:
+        if not entry["changes"]:
+            raise ValueError("Missing changes")
+        for change in entry["changes"]:
+            value = change["value"]
+            messages = value.get("messages", [])
+            statuses = value.get("statuses", [])
+            if (
+                not isinstance(messages, list)
+                or not isinstance(statuses, list)
+                or not (messages or statuses)
+            ):
+                raise ValueError("Missing callback items")
+            for status in statuses:
+                yield None, (value["metadata"]["phone_number_id"], status)
+            for msg in messages:
+                scoped = dict(value, messages=[msg])
+                scoped.pop("statuses", None)
+                if "contacts" in value:
+                    scoped["contacts"] = [
+                        c for c in value["contacts"] if c.get("wa_id") == msg["from"]
+                    ]
+                yield dict(
+                    payload, entry=[dict(entry, changes=[dict(change, value=scoped)])]
+                ), None
+
+
+def _publish(tenant_id, user_id, message_id):
+    try:
+        buffer_inbound_message(tenant_id, user_id, message_id)
+    except Exception as exc:
+        logger.warning(
+            "Inbound publish deferred message_id=%s error_type=%s",
+            message_id,
+            type(exc).__name__,
+        )
+
+
+def _receive(payload):
+    items = list(_items(payload))
+    for item, callback in items:
+        if callback is not None:
+            phone_id, status = callback
+            if not isinstance(phone_id, str) or not phone_id:
+                raise ValueError("Invalid business identifier")
+            if not isinstance(status, dict):
+                raise ValueError("Invalid callback status")
+            if not isinstance(status.get("id"), str) or not status["id"]:
+                raise ValueError("Invalid status identifier")
+        else:
+            data = _extract_whatsapp_message(item)
+            message_id = data["whatsapp_message_id"]
+            if not isinstance(message_id, str) or not 0 < len(message_id) <= 255:
+                raise ValueError("Invalid provider message id")
+            sender = data["sender_phone_number"]
+            if not isinstance(sender, str) or not re.fullmatch(
+                r"\+?[0-9]{1,15}", sender
+            ):
+                raise ValueError("Invalid sender")
+    return _receive_validated(items)
+
+
+@transaction.atomic
+def _receive_validated(items):
+    accepted = False
+    for item, callback in items:
+        if callback:
+            phone_id, status = callback
+            if status.get("status") in ("sent", "delivered", "read", "failed"):
+                OutboundDelivery.objects.filter(
+                    provider_id=status["id"],
+                    conversation__tenant__phone_number_id=phone_id,
+                    conversation__tenant__is_active=True,
+                ).update(delivery_status=status["status"])
+            accepted = True
+            continue
+        data = _extract_whatsapp_message(item)
+        if (
+            not isinstance(data["whatsapp_message_id"], str)
+            or not 0 < len(data["whatsapp_message_id"]) <= 255
+        ):
+            raise ValueError("Invalid provider message id")
+        context = _resolve_whatsapp_context(item)
+        if context is None:
+            continue
+        accepted = True
+        message, created = _persist_inbound_message(item, context)
+        if (
+            not created
+            or context["conversation"].status == Conversation.Status.ESCALATED
+        ):
+            continue
+        if message.message_type == Message.MessageType.AUDIO:
+            try:
+                transcribe_audio_message(message, context["tenant"])
+            except AudioTranscriptionError:
+                logger.warning("Audio processing unavailable message_id=%s", message.pk)
+                continue
+        InboundWork.objects.create(
+            message=message, available_at=timezone.now() + timedelta(seconds=5)
+        )
+        transaction.on_commit(
+            partial(_publish, context["tenant"].pk, context["end_user"].pk, message.pk)
+        )
+    return accepted
+
+
 @csrf_exempt
 def whatsapp_webhook(request):
     if request.method == "GET":
@@ -163,9 +288,13 @@ def whatsapp_webhook(request):
         verify_token = request.GET.get("hub.verify_token", "")
         challenge = request.GET.get("hub.challenge", "")
 
-        if mode == "subscribe" and compare_digest(
-            verify_token,
-            settings.WHATSAPP_VERIFY_TOKEN,
+        if (
+            mode == "subscribe"
+            and settings.WHATSAPP_VERIFY_TOKEN
+            and compare_digest(
+                verify_token,
+                settings.WHATSAPP_VERIFY_TOKEN,
+            )
         ):
             return HttpResponse(
                 challenge,
@@ -181,48 +310,16 @@ def whatsapp_webhook(request):
 
         try:
             payload = json.loads(request.body)
-            resolved_context = _resolve_whatsapp_context(payload)
+            accepted = _receive(payload)
         except (
-            json.JSONDecodeError,
             UnicodeDecodeError,
             KeyError,
             IndexError,
             TypeError,
             ValueError,
+            AttributeError,
         ):
             return HttpResponseBadRequest()
-
-        if resolved_context is None:
-            return HttpResponse(status=404)
-
-        with transaction.atomic():
-            message, created = _persist_inbound_message(
-                payload,
-                resolved_context,
-            )
-
-            if created:
-                if message.message_type == Message.MessageType.AUDIO:
-                    try:
-                        transcribe_audio_message(
-                            message,
-                            resolved_context["tenant"],
-                        )
-                    except AudioTranscriptionError:
-                        logger.exception(
-                            "Could not transcribe inbound WhatsApp audio "
-                            "message_id=%s tenant_id=%s",
-                            message.pk,
-                            resolved_context["tenant"].pk,
-                        )
-                        return HttpResponse(status=200)
-
-                buffer_inbound_message(
-                    resolved_context["tenant"].pk,
-                    resolved_context["end_user"].pk,
-                    message.pk,
-                )
-
-        return HttpResponse(status=200)
+        return HttpResponse(status=200 if accepted else 404)
 
     return HttpResponseNotAllowed(["GET", "POST"])

@@ -5,9 +5,10 @@ import pytest
 from django.db import transaction
 from django.utils import timezone
 
-from bookings.models import Booking, Service
+from bookings.models import Booking, BookingChange, Service
 from conversations.models import EndUser
 from integrations.calendar.base import CalendarProviderError, TimeSlot
+from integrations.calendar_sync import reconcile_calendar_changes
 from integrations.models import CalendarConnection
 from integrations.tools.availability import compute_available_slots
 from integrations.tools.booking import create_booking
@@ -15,6 +16,8 @@ from tenants.models import Tenant
 
 
 def _calendar_connection(tenant):
+    tenant.calendar_provider = Tenant.CalendarProvider.GOOGLE
+    tenant.save(update_fields=["calendar_provider"])
     return CalendarConnection.objects.create(
         tenant=tenant,
         provider=Tenant.CalendarProvider.GOOGLE,
@@ -219,14 +222,18 @@ def test_create_booking_saves_external_event_id(
     )
 
     class FakeProvider:
-        def create_event(self, connection, received_slot, summary):
+        def create_event(
+            self, connection, received_slot, summary, *, idempotency_key, retry_safe
+        ):
             assert connection.tenant_id == tenant.pk
             assert received_slot == slot
-            assert summary == "Consultation"
+            assert summary == "Appointment"
+            assert idempotency_key.startswith("booking-")
+            assert retry_safe is False
             return "external-event-123"
 
     monkeypatch.setattr(
-        "integrations.tools.booking.get_calendar_provider",
+        "integrations.calendar_sync.get_calendar_provider",
         lambda connection: FakeProvider(),
     )
 
@@ -239,7 +246,11 @@ def test_create_booking_saves_external_event_id(
         )
 
     booking.refresh_from_db()
-
+    assert booking.external_event_id == ""
+    assert BookingChange.objects.get(booking=booking).sync_status == "pending"
+    reconcile_calendar_changes()
+    booking.refresh_from_db()
+    assert BookingChange.objects.get(booking=booking).sync_status == "succeeded"
     assert booking.external_event_id == "external-event-123"
 
 
@@ -296,11 +307,13 @@ def test_external_calendar_failure_keeps_internal_booking(
     )
 
     class FailingProvider:
-        def create_event(self, connection, received_slot, summary):
+        def create_event(
+            self, connection, received_slot, summary, *, idempotency_key, retry_safe
+        ):
             raise CalendarProviderError("provider unavailable")
 
     monkeypatch.setattr(
-        "integrations.tools.booking.get_calendar_provider",
+        "integrations.calendar_sync.get_calendar_provider",
         lambda connection: FailingProvider(),
     )
 
@@ -313,7 +326,10 @@ def test_external_calendar_failure_keeps_internal_booking(
         )
 
     booking.refresh_from_db()
-
+    assert BookingChange.objects.get(booking=booking).sync_status == "pending"
+    reconcile_calendar_changes()
+    booking.refresh_from_db()
+    assert BookingChange.objects.get(booking=booking).sync_status == "unknown"
     assert Booking.objects.filter(pk=booking.pk).exists()
     assert booking.status == Booking.Status.CONFIRMED
     assert booking.external_event_id == ""
@@ -367,8 +383,16 @@ def test_calendar_transaction_safety(monkeypatch, caplog, scenario):
                 raise CalendarProviderError("lookup failed")
             return []
 
-        def create_event(self, connection, received_slot, summary):
-            assert not transaction.get_connection().in_atomic_block
+        def create_event(
+            self, connection, received_slot, summary, *, idempotency_key, retry_safe
+        ):
+            assert (
+                BookingChange.objects.filter(
+                    booking__tenant=tenant, sync_status="sending"
+                ).count()
+                == 1
+            )
+            assert retry_safe is False
             assert Booking.objects.filter(
                 tenant=tenant,
                 status=Booking.Status.CONFIRMED,
@@ -389,7 +413,7 @@ def test_calendar_transaction_safety(monkeypatch, caplog, scenario):
     )
 
     monkeypatch.setattr(
-        "integrations.tools.booking.get_calendar_provider",
+        "integrations.calendar_sync.get_calendar_provider",
         lambda connection: provider,
     )
 
@@ -405,6 +429,7 @@ def test_calendar_transaction_safety(monkeypatch, caplog, scenario):
 
         assert calls == []
         assert not Booking.objects.filter(tenant=tenant).exists()
+        assert not BookingChange.objects.filter(booking__tenant=tenant).exists()
 
     elif scenario == "availability_error":
         with pytest.raises(CalendarProviderError):
@@ -418,6 +443,9 @@ def test_calendar_transaction_safety(monkeypatch, caplog, scenario):
             booking = book()
             assert calls == []
 
+        assert calls == []
+        assert BookingChange.objects.get(booking=booking).sync_status == "pending"
+        reconcile_calendar_changes()
         booking.refresh_from_db()
 
         assert calls == [slot]

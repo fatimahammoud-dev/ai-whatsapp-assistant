@@ -1,4 +1,5 @@
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -150,10 +151,15 @@ def test_dashboard_orders_upcoming_bookings_by_scheduled_start(client):
 
 
 @pytest.mark.django_db
-def test_dashboard_renders_booking_client_service_and_time(client):
+@pytest.mark.parametrize(
+    "tenant_zone",
+    ["Asia/Beirut", "UTC", "America/New_York"],
+)
+def test_dashboard_renders_booking_client_service_and_time(client, tenant_zone):
     tenant = Tenant.objects.create(
         business_name="Rendered Clinic",
         vertical="doctor",
+        timezone=tenant_zone,
     )
     end_user = EndUser.objects.create(
         tenant=tenant,
@@ -188,4 +194,6 @@ def test_dashboard_renders_booking_client_service_and_time(client):
 
     assert "Rendered Patient" in content
     assert "Follow-up" in content
-    assert timezone.localtime(start).strftime("%Y-%m-%d %H:%M") in content
+    assert response.status_code == 200
+    expected = start.astimezone(ZoneInfo(tenant_zone)).strftime("%Y-%m-%d %H:%M")
+    assert expected in content

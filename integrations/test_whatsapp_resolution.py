@@ -279,4 +279,5 @@ def test_unknown_phone_number_id_returns_404_and_is_logged(
     assert EndUser.objects.count() == 0
     assert Conversation.objects.count() == 0
 
-    assert PHONE_NUMBER_ID in caplog.text
+    assert "Ignoring WhatsApp webhook for unrecognized business" in caplog.text
+    assert PHONE_NUMBER_ID not in caplog.text

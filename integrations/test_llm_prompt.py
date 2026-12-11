@@ -63,6 +63,13 @@ def test_tool_schema_names_are_complete():
         "check_availability",
         "create_booking",
         "ask_clarification",
+        "get_customer_bookings",
+        "get_booking_status",
+        "list_services",
+        "get_business_info",
+        "cancel_booking",
+        "reschedule_booking",
+        "propose_attendee_booking",
     }
 
 

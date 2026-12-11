@@ -90,7 +90,9 @@ class OutlookCalendarProvider(CalendarProvider):
 
         return intervals
 
-    def create_event(self, connection, slot, summary, *, idempotency_key=None) -> str:
+    def create_event(
+        self, connection, slot, summary, *, idempotency_key=None, retry_safe=True
+    ) -> str:
         token = self.access_token(connection)
         calendar_id = quote(connection.external_calendar_id, safe="")
 
@@ -118,7 +120,7 @@ class OutlookCalendarProvider(CalendarProvider):
             "payload": event_payload,
         }
         if idempotency_key is not None:
-            request_kwargs["retry_safe"] = True
+            request_kwargs["retry_safe"] = retry_safe
 
         payload = request_json(
             f"{GRAPH_BASE_URL}/me/calendars/{calendar_id}/events",
@@ -132,3 +134,48 @@ class OutlookCalendarProvider(CalendarProvider):
             )
 
         return event_id
+
+    def _existing_event_url(self, connection, event_id):
+        if not isinstance(event_id, str) or not event_id.strip():
+            raise CalendarProviderError("External event ID is required.")
+        calendar_id = quote(connection.external_calendar_id, safe="")
+        return f"{GRAPH_BASE_URL}/me/calendars/{calendar_id}/events/{quote(event_id, safe='')}"  # noqa: E501
+
+    def get_event(self, connection, event_id):
+        url = self._existing_event_url(connection, event_id)
+        result = self._event_request(connection, request_json, url)
+        if not isinstance(result, dict) or result.get("id") != event_id:
+            raise CalendarProviderError("External event lookup identity mismatch.")
+        return result
+
+    def update_event(self, connection, event_id, slot, summary):
+        if (
+            slot.start.utcoffset() is None
+            or slot.end.utcoffset() is None
+            or slot.end <= slot.start
+        ):
+            raise CalendarProviderError("Invalid external event interval.")
+        url = self._existing_event_url(connection, event_id)
+        payload = {
+            "subject": summary,
+            "start": {
+                "dateTime": slot.start.astimezone(UTC).replace(tzinfo=None).isoformat(),
+                "timeZone": "UTC",
+            },
+            "end": {
+                "dateTime": slot.end.astimezone(UTC).replace(tzinfo=None).isoformat(),
+                "timeZone": "UTC",
+            },
+        }
+        result = self._event_request(
+            connection, request_json, url, method="PATCH", payload=payload
+        )
+        if not isinstance(result, dict) or result.get("id") != event_id:
+            raise CalendarProviderError("External event update identity mismatch.")
+        return event_id
+
+    def delete_event(self, connection, event_id):
+        url = self._existing_event_url(connection, event_id)
+        self._event_request(connection, request_json, url, method="DELETE")
+        # A 404 is not swallowed: the sync layer must distinguish a missing
+        # event from inaccessible/deleted calendar and verify the desired state.

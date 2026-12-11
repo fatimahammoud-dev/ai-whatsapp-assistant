@@ -21,7 +21,8 @@ class AgentResponse:
     both the MockAgent and a future real LLM agent can use the same pipeline.
     """
 
-    action: Literal["reply", "tool_call"]
+    action: Literal["reply", "tool_call", "read_batch"]
     text: str | None = None
     tool: str | None = None
     tool_args: dict[str, Any] = field(default_factory=dict)
+    calls: tuple["AgentResponse", ...] = ()

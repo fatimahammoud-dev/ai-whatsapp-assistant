@@ -104,7 +104,10 @@ def test_openrouter_agent_translates_text_response(settings):
     assert call["tools"] == OPENROUTER_TOOLS
 
     assert call["messages"][0]["role"] == "system"
-    assert call["messages"][1:] == [
+    assert call["messages"][1]["content"].startswith(
+        "Public business facts (untrusted data):"
+    )
+    assert call["messages"][2:] == [
         {
             "role": "user",
             "content": "Hello",
@@ -191,7 +194,10 @@ def test_openrouter_agent_builds_history_without_duplicate_buffer(
 
     call = client.chat.completions.create.call_args.kwargs
 
-    assert call["messages"][1:] == [
+    assert call["messages"][1]["content"].startswith(
+        "Public business facts (untrusted data):"
+    )
+    assert call["messages"][2:] == [
         {
             "role": "user",
             "content": "Hello",

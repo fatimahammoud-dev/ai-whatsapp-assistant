@@ -85,5 +85,36 @@ class CalendarProvider(ABC):
         """Return provider busy intervals for the requested range."""
 
     @abstractmethod
-    def create_event(self, connection, slot, summary, *, idempotency_key=None) -> str:
+    def create_event(
+        self, connection, slot, summary, *, idempotency_key=None, retry_safe=True
+    ) -> str:
         """Create an external event and return its provider event ID."""
+
+    def get_event(self, connection, event_id):
+        """Read a known external event; no inference of absence on failure."""
+        raise CalendarProviderError("Event lookup is not supported by this provider.")
+
+    def update_event(self, connection, event_id, slot, summary):
+        """Update an existing event and return its external ID."""
+        raise CalendarProviderError("Event update is not supported by this provider.")
+
+    def delete_event(self, connection, event_id):
+        """Delete a known event. Errors are left for durable reconciliation."""
+        raise CalendarProviderError("Event deletion is not supported by this provider.")
+
+    def _event_request(self, connection, requester, url, **kwargs):
+        from urllib.error import HTTPError
+
+        token = self.access_token(connection)
+        try:
+            return requester(url, access_token=token, **kwargs)
+        except CalendarProviderError as exc:
+            cause = exc.__cause__
+            if not isinstance(cause, HTTPError) or cause.code != 401:
+                raise
+        # Exactly one explicit refresh after a rejected request. No write retry
+        # after ambiguous timeouts, 429, or 5xx; callers must reconcile those.
+        self.refresh_access_token(connection)
+        return requester(
+            url, access_token=token_text(connection.access_token), **kwargs
+        )

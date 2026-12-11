@@ -1,14 +1,29 @@
 from django.contrib import admin
 
-from bookings.models import BlockedDate, Booking, Service
+from bookings.configuration_forms import (
+    SafeBlockedDateForm,
+    SafeServiceForm,
+)
+from bookings.models import BlockedDate, Booking, EmergencyClosure, Service
+from tenants.admin_lock import TenantConfigurationLockMixin
 
 
 @admin.register(Service)
-class ServiceAdmin(admin.ModelAdmin):
+class ServiceAdmin(
+    TenantConfigurationLockMixin,
+    admin.ModelAdmin,
+):
+    form = SafeServiceForm
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     list_display = (
         "name",
         "tenant",
         "duration_minutes",
+        "price",
+        "currency",
         "is_active",
     )
     list_filter = (
@@ -23,6 +38,15 @@ class ServiceAdmin(admin.ModelAdmin):
 
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     list_display = (
         "id",
         "tenant",
@@ -45,7 +69,11 @@ class BookingAdmin(admin.ModelAdmin):
 
 
 @admin.register(BlockedDate)
-class BlockedDateAdmin(admin.ModelAdmin):
+class BlockedDateAdmin(
+    TenantConfigurationLockMixin,
+    admin.ModelAdmin,
+):
+    form = SafeBlockedDateForm
     list_display = (
         "tenant",
         "date",
@@ -56,3 +84,23 @@ class BlockedDateAdmin(admin.ModelAdmin):
         "reason",
         "tenant__business_name",
     )
+
+
+@admin.register(EmergencyClosure)
+class EmergencyClosureAdmin(admin.ModelAdmin):
+    list_display = (
+        "tenant",
+        "actor",
+        "first_date",
+        "last_date",
+        "created_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

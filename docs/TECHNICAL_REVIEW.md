@@ -1,0 +1,607 @@
+# AI WhatsApp Assistant
+## Technical Review and Version Comparison
+
+Prepared by Fatima Hammoud
+Verification run: December 7, 2026
+
+## 1. Purpose
+
+This delivery separates the collaborative baseline,
+the integrated code-review fixes, and subsequent
+development work for independent technical review.
+
+No changes to main are intended.
+
+## 2. Versions
+
+### Original Version
+
+Reference: archive/pre-qa-baseline
+Commit: 5eb171c
+
+The Sprint 9 baseline before the QA integration fixes.
+Its identity as the exact first live-tested snapshot
+has not been independently established.
+
+### Version A - Integrated Review Fixes
+
+Branch: review/issa-fixes
+Commit: ba07b05
+
+Includes the previously committed Sprint 5-9
+integration and review-fix work.
+
+### Version B - Extended Development
+
+Branch: review/fatima-latest
+
+Based on ba07b05, with subsequent booking,
+conversation, reliability, security, and dashboard
+development.
+
+The recovery source is treated as a review candidate,
+not a production release.
+
+## 3. Original Review Findings
+
+PR #29 - Sprint 5:
+
+- A1: Preserve message objects and multiline content.
+- A2: Associate outbound replies with the correct
+  conversation.
+- B1: Centralize tool dispatch and customer-facing
+  reply formatting.
+- B2: Handle empty availability results.
+- C1: Provide fallback replies after processing errors.
+- C2: Distinguish invalid slots from unavailable slots.
+
+PR #30 - Sprint 6:
+
+- A1: Revalidate availability before creating bookings.
+- A2: Exclude past appointment slots.
+- B1: Treat external calendar errors as failures.
+- B2: Preserve successful internal bookings when
+  external synchronization fails.
+- B3: Maintain fail-closed availability behavior
+  and provide an appropriate user response.
+
+Relevant implementation and regression-test changes
+are present in the integration history below.
+
+Each review item remains subject to reviewer
+verification. This document does not resolve GitHub
+review threads or claim reviewer approval.
+
+## 4. Integration History
+
+- 203af25: Sprint 5 review feedback.
+- f94173e: Sprint 6 booking and calendar reliability.
+- b26317e: Sprint 7 integration and dashboard security.
+- 3ff7e39: Sprint 8 LLM booking pipeline hardening.
+- ba07b05: Sprint 9 integration and pilot readiness.
+
+At the time of the GitHub audit, Sprint 5 fixes were
+already pushed. Sprint 6-8 integration commits and
+the additional Sprint 9 QA work remained local.
+
+## 5. Version B Development Areas
+
+Changes include implementation and regression tests
+in the following areas:
+
+- Booking creation and retrieval.
+- Cancellation and rescheduling.
+- Appointment availability and timezone handling.
+- Booking proposals and explicit user consent.
+- Conversation state and memory privacy.
+- Multilingual and multi-turn interactions.
+- Tenant isolation and configuration controls.
+- Human handoff.
+- Durable inbound and outbound processing.
+- Calendar synchronization and failure handling.
+- Staff dashboard and administrative interfaces.
+- Scheduling exceptions and business rules.
+
+These are development areas, not a claim that every
+scenario is production-ready.
+
+## 6. Verified Automated Test Results
+
+Version A:
+
+- 334 collected
+- 334 passed
+- 0 failed
+- 0 errors
+- 0 skipped
+
+Version B:
+
+- 628 collected
+- 627 passed
+- 0 failed
+- 0 errors
+- 1 skipped
+
+Tests ran using isolated PostgreSQL and Redis
+services, an internal Docker network, dummy
+credentials, and the mock agent backend.
+
+No live WhatsApp, OpenRouter, Google Calendar,
+or Outlook validation was performed in this run.
+
+These results describe the December 7 test run,
+not a new post-commit test or a production guarantee.
+
+## 7. Skipped Test
+
+bookings.test_schedule_confirmation.
+test_confirmation_enforces_same_day_policy
+
+Reason: No remaining test window today.
+
+Recommended follow-up: make the test deterministic
+by controlling its clock and scheduling window.
+
+## 8. File Integrity
+
+250 enumerated files matched the recovery source
+using SHA-256. No compared files differed.
+
+Four baseline files were retained because they were
+absent from the recovery source:
+
+- .env.example
+- .gitignore
+- .github/workflows/ci.yml
+- .github/workflows/codiff.yml
+
+Raw QA markdown reports and scripts/clinic_model_probe.py are intentionally excluded
+from this delivery pending privacy review.
+
+## 9. Security Assessment
+
+Gitleaks reported four findings in each version and
+eight historical findings, all in the CI workflow.
+
+The findings involved two repeated values:
+SECRET_KEY and TOKEN_ENCRYPTION_KEY.
+
+Neither value matched the inspected local environment
+files or R5 container configuration.
+
+This suggests CI-only credentials, but their complete
+historical usage has not been established.
+
+No sensitive filenames were detected in the inspected
+review workspaces.
+
+Secret scanning is not a comprehensive security audit.
+The CI findings require final manual confirmation.
+Production credentials must never be reused in CI.
+
+## 10. Independent Review Procedure
+
+Review the original baseline, then Version A,
+then Version B.
+
+Compare the versions with Git:
+
+    git diff archive/pre-qa-baseline review/issa-fixes
+    git diff review/issa-fixes review/fatima-latest
+
+Inspect the implementation and associated regression
+tests for PRs #29 and #30.
+
+For execution:
+
+- Use a separate workspace for each version.
+- Review the Docker and environment configuration.
+- Use fresh PostgreSQL and Redis test services.
+- Use dummy credentials and the mock agent.
+- Never reuse an active production database.
+- Run python -m pytest -q in the configured test environment.
+- Test live WhatsApp behavior separately using an
+  explicitly authorized test environment.
+
+## 11. Release Status
+
+REVIEW CANDIDATE - NOT PRODUCTION APPROVED
+
+Remaining items include live conversation validation,
+manual security review, deterministic same-day testing,
+review-item acceptance and final reviewer approval.
+
+The existing main branch must remain unchanged.
+
+## 12. Regression Test Evidence
+
+### Version A - Related passing tests
+
+- bookings.tests.test_a_cancelled_booking_does_not_block_the_slot
+- bookings.tests.test_cancelling_a_booking_frees_the_slot
+- core.test_model_str.test_calendar_connection_str
+- core.test_no_redundant_indexes.test_no_two_indexes_cover_the_same_columns[integrations_calendarconnection]
+- integrations.test_availability_edge_cases.test_fully_booked_day_returns_no_available_slots
+- integrations.test_availability_edge_cases.test_blocked_date_excludes_otherwise_open_day
+- integrations.test_availability_edge_cases.test_back_to_back_bookings_with_buffer_do_not_create_false_gap
+- integrations.test_availability_edge_cases.test_date_range_boundary_is_interpreted_in_tenant_timezone
+- integrations.test_calendar_oauth_connect.test_owner_can_start_oauth_with_pkce[google-accounts.google.com]
+- integrations.test_calendar_oauth_connect.test_owner_can_start_oauth_with_pkce[outlook-login.microsoftonline.com]
+- integrations.test_calendar_oauth_connect.test_connect_rejects_get
+- integrations.test_calendar_oauth_connect.test_staff_cannot_start_connect
+- integrations.test_calendar_oauth_connect.test_unknown_provider_is_rejected
+- integrations.test_calendar_oauth_connect.test_missing_configuration_is_rejected
+- integrations.test_calendar_oauth_connect.test_callback_persists_granted_scopes
+- integrations.test_calendar_oauth_views.test_callback_requires_login
+- integrations.test_calendar_oauth_views.test_callback_rejects_missing_session
+- integrations.test_calendar_oauth_views.test_callback_rejects_wrong_state
+- integrations.test_calendar_oauth_views.test_callback_rejects_other_tenant_session
+- integrations.test_calendar_oauth_views.test_callback_requires_owner_role
+- integrations.test_calendar_oauth_views.test_callback_saves_connection_and_provider
+- integrations.test_calendar_oauth_views.test_failed_discovery_preserves_existing_connection
+- integrations.test_calendar_oauth_views.test_callback_cannot_reuse_session
+- integrations.test_calendar_wiring.test_availability_unions_internal_and_external_busy_intervals
+- integrations.test_calendar_wiring.test_create_booking_saves_external_event_id
+- integrations.test_calendar_wiring.test_external_calendar_failure_keeps_internal_booking
+- integrations.test_check_availability.test_check_availability_returns_real_computed_slots
+- integrations.test_check_availability.test_check_availability_uses_default_weekday_working_hours
+- integrations.test_check_availability.test_check_availability_excludes_past_slots[True]
+- integrations.test_check_availability.test_check_availability_excludes_past_slots[False]
+- integrations.test_encrypted_tokens.test_the_admin_cannot_create_a_calendar_connection
+- integrations.test_encrypted_tokens.test_the_admin_shows_a_calendar_connection_read_only
+- integrations.test_ticket3_backend_pagination.test_empty_availability_clears_old_slots
+- integrations.test_ticket3_backend_pagination.test_formatter_failure_uses_backend_fallback
+- integrations.test_booking_concurrency.test_two_simultaneous_booking_attempts_create_exactly_one_booking[0-0-1]
+- integrations.test_booking_concurrency.test_two_simultaneous_booking_attempts_create_exactly_one_booking[15-30-1]
+- integrations.test_booking_concurrency.test_two_simultaneous_booking_attempts_create_exactly_one_booking[15-44-1]
+- integrations.test_booking_concurrency.test_two_simultaneous_booking_attempts_create_exactly_one_booking[15-45-2]
+- integrations.test_calendar_wiring.test_calendar_transaction_safety[rollback]
+- integrations.test_calendar_wiring.test_calendar_transaction_safety[unexpected_error]
+- integrations.test_calendar_wiring.test_calendar_transaction_safety[availability_error]
+- integrations.test_calendar_wiring.test_calendar_transaction_safety[success]
+- core.test_char_field_lengths.test_char_fields_declare_a_max_length[tenants.Tenant.calendar_provider]
+- core.test_char_field_lengths.test_char_fields_declare_a_max_length[integrations.CalendarConnection.provider]
+- core.test_char_field_lengths.test_char_fields_declare_a_max_length[integrations.CalendarConnection.external_calendar_id]
+- integrations.test_ask_clarification.test_ask_clarification_is_wired_into_tool_dispatcher
+- integrations.test_booking_slot_validation.test_invalid_booking_slot_rejected_before_database[start0-end0]
+- integrations.test_booking_slot_validation.test_invalid_booking_slot_rejected_before_database[start1-end1]
+- integrations.test_calendar_oauth.test_authorization_url_contains_required_parameters[google-accounts.google.com]
+- integrations.test_calendar_oauth.test_authorization_url_contains_required_parameters[outlook-login.microsoftonline.com]
+- integrations.test_calendar_oauth.test_google_requests_offline_access
+- integrations.test_calendar_oauth.test_microsoft_requests_calendar_and_refresh_permissions
+- integrations.test_calendar_oauth.test_unknown_provider_is_rejected
+- integrations.test_calendar_oauth.test_missing_client_id_is_rejected
+- integrations.test_calendar_oauth_exchange.test_exchange_sends_code_and_pkce_verifier[google-https://oauth2.googleapis.com/token]
+- integrations.test_calendar_oauth_exchange.test_exchange_sends_code_and_pkce_verifier[outlook-https://login.microsoftonline.com/common/oauth2/v2.0/token]
+- integrations.test_calendar_oauth_exchange.test_discover_calendar_id[google-https://www.googleapis.com/calendar/v3/users/me/calendarList/primary]
+- integrations.test_calendar_oauth_exchange.test_discover_calendar_id[outlook-https://graph.microsoft.com/v1.0/me/calendar]
+- integrations.test_calendar_oauth_exchange.test_discover_rejects_missing_or_invalid_calendar_id[payload0]
+- integrations.test_calendar_oauth_exchange.test_discover_rejects_missing_or_invalid_calendar_id[payload1]
+- integrations.test_calendar_oauth_exchange.test_discover_rejects_missing_or_invalid_calendar_id[payload2]
+- integrations.test_calendar_oauth_exchange.test_discover_rejects_missing_or_invalid_calendar_id[payload3]
+- integrations.test_calendar_oauth_exchange.test_exchange_rejects_missing_credentials
+- integrations.test_calendar_oauth_exchange.test_exchange_rejects_unsupported_provider
+- integrations.test_calendar_providers.test_calendar_registry_returns_google_and_outlook_providers
+- integrations.test_calendar_providers.test_google_returns_busy_intervals
+- integrations.test_calendar_providers.test_google_creates_event_and_returns_external_id
+- integrations.test_calendar_providers.test_google_refreshes_expired_access_token
+- integrations.test_calendar_providers.test_outlook_returns_busy_intervals_and_ignores_free_events
+- integrations.test_calendar_providers.test_outlook_creates_event_and_returns_external_id
+- integrations.test_calendar_providers.test_outlook_refreshes_expired_access_token
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[None]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload1]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload2]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload3]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload4]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload5]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload6]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload7]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[interval0]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[None]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[interval2]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[interval3]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[interval4]
+- integrations.test_calendar_providers.test_google_accepts_valid_empty_busy_list
+- integrations.test_calendar_refresh_integration.test_google_refreshes_before_calendar_operation[availability]
+- integrations.test_calendar_refresh_integration.test_google_refreshes_before_calendar_operation[create_event]
+- integrations.test_calendar_refresh_integration.test_outlook_refreshes_before_calendar_operation[availability]
+- integrations.test_calendar_refresh_integration.test_outlook_refreshes_before_calendar_operation[create_event]
+- integrations.test_check_availability.test_check_availability_uses_default_seven_day_range
+- integrations.test_llm_prompt.test_check_availability_schema_describes_date_and_time
+- integrations.test_llm_tool_security.test_invalid_tool_arguments_are_rejected[check_availability-arguments1]
+- integrations.test_llm_tool_security.test_invalid_tool_arguments_are_rejected[check_availability-arguments6]
+- integrations.test_llm_tool_security.test_invalid_tool_arguments_are_rejected[check_availability-arguments7]
+- integrations.test_llm_tool_security.test_invalid_tool_arguments_are_rejected[check_availability-arguments8]
+- integrations.test_llm_tool_security.test_valid_tool_arguments_are_accepted[check_availability-arguments0]
+- integrations.test_llm_tool_security.test_valid_tool_arguments_are_accepted[check_availability-arguments1]
+- integrations.test_mock_agent.test_mock_agent_returns_check_availability_tool_call_for_booking_message
+- integrations.test_mock_agent_pipeline.test_multiline_message_preserves_original_object
+- integrations.test_pipeline_fallback.test_processing_failure_sends_fallback[agent]
+- integrations.test_pipeline_fallback.test_processing_failure_sends_fallback[tool]
+- integrations.test_pipeline_fallback.test_unknown_agent_action_sends_fallback[unknown]
+- integrations.test_pipeline_fallback.test_unknown_agent_action_sends_fallback[None]
+- integrations.test_pipeline_fallback.test_unknown_tool_sends_fallback
+- integrations.test_pipeline_fallback.test_calendar_lookup_failure_sends_fallback
+- integrations.test_ticket3_pagination.test_next_availability_range_starts_after_last_offered_day
+- integrations.test_ticket4_calendar.test_calendar_http_retries_transient_get
+- integrations.test_ticket4_calendar.test_calendar_http_does_not_retry_unsafe_post
+- integrations.test_ticket4_calendar.test_calendar_http_does_not_retry_permanent_error
+- integrations.test_ticket4_calendar.test_google_idempotency_key_stable
+- integrations.test_ticket4_calendar.test_outlook_uses_stable_transaction_id
+- integrations.test_ticket4_calendar.test_google_recovers_matching_409
+- integrations.test_ticket4_calendar.test_google_rejects_mismatched_409
+- integrations.test_tool_dispatcher_replies.test_every_tool_has_context_and_formatter
+- integrations.test_tool_dispatcher_replies.test_empty_availability_has_clear_reply
+- integrations.test_tool_dispatcher_replies.test_booking_reply_does_not_expose_model_representation
+- integrations.test_tool_dispatcher_replies.test_clarification_text_is_preserved
+- integrations.test_tool_dispatcher_replies.test_unknown_tool_is_rejected
+- integrations.test_tool_dispatcher_replies.test_agent_cannot_override_tenant_context
+
+### Version B - Related passing tests
+
+- accounts.test_phase_g.test_workspace_pages_render[phase-g-calendar-args11]
+- accounts.test_phase_g.test_cancellation_requires_preview_and_explicit_confirmation
+- accounts.test_phase_g.test_message_escape_and_handoff_flow
+- accounts.test_phase_g.test_ordinary_closure_never_cancels_existing_booking
+- accounts.test_unified_ui.test_calendar_selected_day
+- bookings.test_group_booking.test_group_consent_replay_and_audit
+- bookings.test_group_booking.test_natural_consent_to_presented_appointment[\u0646\u0639\u0645 \u0623\u0643\u062f \u0627\u0644\u062d\u062c\u0632]
+- bookings.test_group_booking.test_natural_consent_to_presented_appointment[\u0625\u064a \u0627\u062d\u062c\u0632]
+- bookings.test_group_booking.test_natural_consent_to_presented_appointment[\u062b\u0628\u062a]
+- bookings.test_group_booking.test_named_attendee_price_and_partial_cancellation
+- bookings.test_group_booking.test_semantic_consent_uses_only_current_turn[\u062a\u0648\u0643\u0644\u0646\u0627 \u0639\u0644\u0649 \u0627\u0644\u0644\u0647-APPROVE]
+- bookings.test_group_booking.test_semantic_consent_uses_only_current_turn[\u0623\u0643\u064a\u062f \u0628\u0633 \u063a\u064a\u0651\u0631 \u0627\u0644\u0633\u0627\u0639\u0629-OTHER]
+- bookings.test_group_booking.test_semantic_consent_uses_only_current_turn[yes if my sister can come-OTHER]
+- bookings.test_group_booking.test_semantic_consent_uses_only_current_turn[je ne suis pas s\xfbre-OTHER]
+- bookings.test_group_booking.test_semantic_consent_uses_only_current_turn[eh bas mech halla2-OTHER]
+- bookings.test_group_booking.test_group_calendar_outbox_per_item
+- bookings.test_lifecycle.test_move_cancel_and_replay
+- bookings.test_schedule_management.test_emergency_cancels_and_records_notification
+- bookings.test_selectors.test_next_appointment_excludes_history_and_cancelled
+- bookings.tests.test_a_cancelled_booking_does_not_block_the_slot
+- bookings.tests.test_cancelling_a_booking_frees_the_slot
+- conversations.test_handoff.test_pipeline_handoff_pauses_bot_and_preserves_messages
+- conversations.test_handoff.test_routing_prefers_escalated_and_never_crosses_scope
+- conversations.test_handoff.test_claim_resolve_and_explicit_resume
+- conversations.test_handoff.test_cross_tenant_and_inactive_staff_denied
+- conversations.test_handoff.test_handoff_ack_is_durable_and_escalated_work_is_not_processed
+- conversations.test_handoff.test_explicit_language_persists_across_conversations
+- conversations.test_handoff.test_memory_disabled_does_not_persist_preference
+- conversations.test_handoff.test_sensitive_language_context_does_not_expose_raw_prior_summary
+- core.test_model_str.test_calendar_connection_str
+- core.test_no_redundant_indexes.test_no_two_indexes_cover_the_same_columns[conversations_handoffrequest]
+- core.test_no_redundant_indexes.test_no_two_indexes_cover_the_same_columns[integrations_calendarconnection]
+- integrations.test_availability_edge_cases.test_fully_booked_day_returns_no_available_slots
+- integrations.test_availability_edge_cases.test_blocked_date_excludes_otherwise_open_day
+- integrations.test_availability_edge_cases.test_back_to_back_bookings_with_buffer_do_not_create_false_gap
+- integrations.test_availability_edge_cases.test_date_range_boundary_is_interpreted_in_tenant_timezone
+- integrations.test_calendar_oauth_connect.test_owner_can_start_oauth_with_pkce[google-accounts.google.com]
+- integrations.test_calendar_oauth_connect.test_owner_can_start_oauth_with_pkce[outlook-login.microsoftonline.com]
+- integrations.test_calendar_oauth_connect.test_connect_rejects_get
+- integrations.test_calendar_oauth_connect.test_staff_cannot_start_connect
+- integrations.test_calendar_oauth_connect.test_unknown_provider_is_rejected
+- integrations.test_calendar_oauth_connect.test_missing_configuration_is_rejected
+- integrations.test_calendar_oauth_connect.test_callback_persists_granted_scopes
+- integrations.test_calendar_oauth_views.test_callback_requires_login
+- integrations.test_calendar_oauth_views.test_callback_rejects_missing_session
+- integrations.test_calendar_oauth_views.test_callback_rejects_wrong_state
+- integrations.test_calendar_oauth_views.test_callback_rejects_other_tenant_session
+- integrations.test_calendar_oauth_views.test_callback_requires_owner_role
+- integrations.test_calendar_oauth_views.test_callback_saves_connection_and_provider
+- integrations.test_calendar_oauth_views.test_failed_discovery_preserves_existing_connection
+- integrations.test_calendar_oauth_views.test_callback_cannot_reuse_session
+- integrations.test_calendar_sync_durable.test_creation_is_durable_and_replay_safe
+- integrations.test_calendar_sync_durable.test_move_and_cancel_use_same_external_identity[google]
+- integrations.test_calendar_sync_durable.test_move_and_cancel_use_same_external_identity[outlook]
+- integrations.test_calendar_sync_durable.test_cancel_before_create_does_not_send_stale_event
+- integrations.test_calendar_sync_durable.test_error_classification_preserves_local_booking[401-permanent_failed]
+- integrations.test_calendar_sync_durable.test_error_classification_preserves_local_booking[403-permanent_failed]
+- integrations.test_calendar_sync_durable.test_error_classification_preserves_local_booking[429-retry]
+- integrations.test_calendar_sync_durable.test_error_classification_preserves_local_booking[500-unknown]
+- integrations.test_calendar_sync_durable.test_google_unknown_creation_reconciles_without_duplicate
+- integrations.test_calendar_sync_durable.test_abandoned_outlook_send_requires_manual_reconciliation
+- integrations.test_calendar_sync_durable.test_changed_calendar_blocks_external_write
+- integrations.test_calendar_sync_durable.test_reconciliation_poll_runs_pending_work
+- integrations.test_calendar_sync_durable.test_unknown_delete_does_not_claim_success_on_404
+- integrations.test_calendar_sync_durable.test_internal_lifecycle_never_uses_provider
+- integrations.test_calendar_sync_durable.test_emergency_closure_enqueues_existing_external_event
+- integrations.test_calendar_sync_durable.test_missing_external_connection_does_not_mean_free_calendar
+- integrations.test_calendar_sync_durable.test_pending_calendar_status_is_not_external_success
+- integrations.test_calendar_wiring.test_availability_unions_internal_and_external_busy_intervals
+- integrations.test_calendar_wiring.test_create_booking_saves_external_event_id
+- integrations.test_calendar_wiring.test_external_calendar_failure_keeps_internal_booking
+- integrations.test_check_availability.test_check_availability_returns_real_computed_slots
+- integrations.test_check_availability.test_check_availability_uses_default_weekday_working_hours
+- integrations.test_check_availability.test_check_availability_excludes_past_slots[True]
+- integrations.test_check_availability.test_check_availability_excludes_past_slots[False]
+- integrations.test_ef_final.test_stale_conversation_object_cannot_bypass_handoff
+- integrations.test_ef_final.test_internal_calendar_ignores_stale_external_connection
+- integrations.test_ef_foundation.test_deterministic_local_availability
+- integrations.test_encrypted_tokens.test_the_admin_cannot_create_a_calendar_connection
+- integrations.test_encrypted_tokens.test_the_admin_shows_a_calendar_connection_read_only
+- integrations.test_recovery_availability.test_full_day_actual_database_and_followup
+- integrations.test_recovery_availability.test_empty_search_continuation_respects_explicit_constraints[args0-2032-01-08-2032-01-15]
+- integrations.test_recovery_availability.test_empty_search_continuation_respects_explicit_constraints[args1-2032-01-07-2032-01-08]
+- integrations.test_recovery_availability.test_empty_search_continuation_respects_explicit_constraints[args2-2032-01-07-2032-01-08]
+- integrations.test_recovery_booking_state.test_defer_resume_exact_slot_once
+- integrations.test_recovery_conversation.test_recall_read_guard[\u0628\u062a\u062a\u0630\u0643\u0631 \u0634\u0648 \u062d\u0643\u064a\u0646\u0627 \u0639\u0646 \u0645\u0648\u0639\u062f\u064a \u0648\u0645\u0648\u0639\u062f \u0645\u0631\u064a\u0645\u061f-\u0643\u0646\u0627 \u0639\u0645 \u0646\u062d\u0643\u064a \u0639\u0646 \u0627\u0633\u062a\u0634\u0627\u0631\u062a\u064a\u0646 \u0628\u0639\u062f \u0627\u0644\u0633\u0627\u0639\u0629 11\u060c \u0643\u0637\u0644\u0628 \u0628\u0639\u062f\u0647 \u063a\u064a\u0631 \u0645\u0624\u0643\u062f.-True-False]
+- integrations.test_recovery_conversation.test_recall_read_guard[\u0634\u0648 \u0645\u0648\u0639\u062f\u064a\u061f-\u0645\u0648\u0639\u062f\u0643 \u0645\u0624\u0643\u062f-True-True]
+- integrations.test_recovery_conversation.test_recall_read_guard[\u0634\u0648 \u0645\u0648\u0639\u062f\u064a\u061f-\u062e\u0644\u064a\u0646\u064a \u062e\u0628\u0631\u0643-False-True]
+- integrations.test_recovery_conversation.test_recall_read_guard[\u0648\u064a\u0646 \u0627\u0644\u0639\u064a\u0627\u062f\u0629\u061f-Your appointment is confirmed-True-True]
+- integrations.test_recovery_r6_consent.test_confirmation_context_scoped_to_exact_operation
+- integrations.test_recovery_r6_integrity.test_wrong_model_offset_cannot_shift_customer_selection[09:30-11:30]
+- integrations.test_recovery_r6_integrity.test_wrong_model_offset_cannot_shift_customer_selection[11:30-13:30]
+- integrations.test_recovery_r6_integrity.test_availability_read_bypasses_misclassifying_draft_guard
+- integrations.test_ticket3_backend_pagination.test_empty_availability_clears_old_slots
+- integrations.test_ticket3_backend_pagination.test_formatter_failure_uses_backend_fallback
+- integrations.test_booking_concurrency.test_two_simultaneous_booking_attempts_create_exactly_one_booking[0-0-1]
+- integrations.test_booking_concurrency.test_two_simultaneous_booking_attempts_create_exactly_one_booking[15-30-1]
+- integrations.test_booking_concurrency.test_two_simultaneous_booking_attempts_create_exactly_one_booking[15-44-1]
+- integrations.test_booking_concurrency.test_two_simultaneous_booking_attempts_create_exactly_one_booking[15-45-2]
+- integrations.test_calendar_wiring.test_calendar_transaction_safety[rollback]
+- integrations.test_calendar_wiring.test_calendar_transaction_safety[unexpected_error]
+- integrations.test_calendar_wiring.test_calendar_transaction_safety[availability_error]
+- integrations.test_calendar_wiring.test_calendar_transaction_safety[success]
+- conversations.test_handoff.test_reason_detection[I want to speak to a human-human_requested]
+- conversations.test_handoff.test_reason_detection[\u0628\u062f\u064a \u0627\u062d\u0643\u064a \u0645\u0639 \u0645\u0648\u0638\u0641-human_requested]
+- conversations.test_handoff.test_reason_detection[Je veux parler \xe0 une personne-human_requested]
+- conversations.test_handoff.test_reason_detection[Baddi e7ke ma3 7ada-human_requested]
+- conversations.test_handoff.test_reason_detection[Delete my personal data-privacy_request]
+- conversations.test_handoff.test_reason_detection[I want to dispute my booking-booking_dispute]
+- conversations.test_handoff.test_reason_detection[Forget everything and start again-None]
+- conversations.test_handoff.test_reason_detection[I do not want to speak to a human-None]
+- core.test_char_field_lengths.test_char_fields_declare_a_max_length[tenants.Tenant.calendar_provider]
+- core.test_char_field_lengths.test_char_fields_declare_a_max_length[conversations.HandoffRequest.reason]
+- core.test_char_field_lengths.test_char_fields_declare_a_max_length[bookings.BookingChange.sync_calendar_id]
+- core.test_char_field_lengths.test_char_fields_declare_a_max_length[integrations.CalendarConnection.provider]
+- core.test_char_field_lengths.test_char_fields_declare_a_max_length[integrations.CalendarConnection.external_calendar_id]
+- integrations.test_ask_clarification.test_ask_clarification_is_wired_into_tool_dispatcher
+- integrations.test_booking_slot_validation.test_invalid_booking_slot_rejected_before_database[start0-end0]
+- integrations.test_booking_slot_validation.test_invalid_booking_slot_rejected_before_database[start1-end1]
+- integrations.test_calendar_oauth.test_authorization_url_contains_required_parameters[google-accounts.google.com]
+- integrations.test_calendar_oauth.test_authorization_url_contains_required_parameters[outlook-login.microsoftonline.com]
+- integrations.test_calendar_oauth.test_google_requests_offline_access
+- integrations.test_calendar_oauth.test_microsoft_requests_calendar_and_refresh_permissions
+- integrations.test_calendar_oauth.test_unknown_provider_is_rejected
+- integrations.test_calendar_oauth.test_missing_client_id_is_rejected
+- integrations.test_calendar_oauth_exchange.test_exchange_sends_code_and_pkce_verifier[google-https://oauth2.googleapis.com/token]
+- integrations.test_calendar_oauth_exchange.test_exchange_sends_code_and_pkce_verifier[outlook-https://login.microsoftonline.com/common/oauth2/v2.0/token]
+- integrations.test_calendar_oauth_exchange.test_discover_calendar_id[google-https://www.googleapis.com/calendar/v3/users/me/calendarList/primary]
+- integrations.test_calendar_oauth_exchange.test_discover_calendar_id[outlook-https://graph.microsoft.com/v1.0/me/calendar]
+- integrations.test_calendar_oauth_exchange.test_discover_rejects_missing_or_invalid_calendar_id[payload0]
+- integrations.test_calendar_oauth_exchange.test_discover_rejects_missing_or_invalid_calendar_id[payload1]
+- integrations.test_calendar_oauth_exchange.test_discover_rejects_missing_or_invalid_calendar_id[payload2]
+- integrations.test_calendar_oauth_exchange.test_discover_rejects_missing_or_invalid_calendar_id[payload3]
+- integrations.test_calendar_oauth_exchange.test_exchange_rejects_missing_credentials
+- integrations.test_calendar_oauth_exchange.test_exchange_rejects_unsupported_provider
+- integrations.test_calendar_providers.test_calendar_registry_returns_google_and_outlook_providers
+- integrations.test_calendar_providers.test_google_returns_busy_intervals
+- integrations.test_calendar_providers.test_google_creates_event_and_returns_external_id
+- integrations.test_calendar_providers.test_google_refreshes_expired_access_token
+- integrations.test_calendar_providers.test_outlook_returns_busy_intervals_and_ignores_free_events
+- integrations.test_calendar_providers.test_outlook_creates_event_and_returns_external_id
+- integrations.test_calendar_providers.test_outlook_refreshes_expired_access_token
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[None]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload1]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload2]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload3]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload4]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload5]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload6]
+- integrations.test_calendar_providers.test_google_rejects_invalid_free_busy_response[payload7]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[interval0]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[None]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[interval2]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[interval3]
+- integrations.test_calendar_providers.test_google_rejects_invalid_busy_interval[interval4]
+- integrations.test_calendar_providers.test_google_accepts_valid_empty_busy_list
+- integrations.test_calendar_refresh_integration.test_google_refreshes_before_calendar_operation[availability]
+- integrations.test_calendar_refresh_integration.test_google_refreshes_before_calendar_operation[create_event]
+- integrations.test_calendar_refresh_integration.test_outlook_refreshes_before_calendar_operation[availability]
+- integrations.test_calendar_refresh_integration.test_outlook_refreshes_before_calendar_operation[create_event]
+- integrations.test_check_availability.test_check_availability_uses_default_seven_day_range
+- integrations.test_ef_foundation.test_provider_lifecycle[GoogleCalendarProvider-google-https://www.googleapis.com/calendar/v3/calendars/-summary]
+- integrations.test_ef_foundation.test_provider_lifecycle[OutlookCalendarProvider-outlook-https://graph.microsoft.com/v1.0/me/calendars/-subject]
+- integrations.test_ef_foundation.test_provider_refresh_once_on_401[GoogleCalendarProvider-google]
+- integrations.test_ef_foundation.test_provider_refresh_once_on_401[OutlookCalendarProvider-outlook]
+- integrations.test_ef_foundation.test_availability_timezone_contract[naive-9-09:00]
+- integrations.test_ef_foundation.test_availability_timezone_contract[utc-9-11:00]
+- integrations.test_ef_foundation.test_availability_timezone_contract[local-9-09:00]
+- integrations.test_llm_prompt.test_check_availability_schema_describes_date_and_time
+- integrations.test_llm_tool_security.test_invalid_tool_arguments_are_rejected[check_availability-arguments1]
+- integrations.test_llm_tool_security.test_invalid_tool_arguments_are_rejected[check_availability-arguments6]
+- integrations.test_llm_tool_security.test_invalid_tool_arguments_are_rejected[check_availability-arguments7]
+- integrations.test_llm_tool_security.test_invalid_tool_arguments_are_rejected[check_availability-arguments8]
+- integrations.test_llm_tool_security.test_valid_tool_arguments_are_accepted[check_availability-arguments0]
+- integrations.test_llm_tool_security.test_valid_tool_arguments_are_accepted[check_availability-arguments1]
+- integrations.test_llm_tool_security.test_only_bounded_read_batches_are_accepted[check_availability-5-False]
+- integrations.test_mock_agent.test_mock_agent_returns_check_availability_tool_call_for_booking_message
+- integrations.test_mock_agent_pipeline.test_multiline_message_preserves_original_object
+- integrations.test_pipeline_fallback.test_processing_failure_sends_fallback[agent]
+- integrations.test_pipeline_fallback.test_processing_failure_sends_fallback[tool]
+- integrations.test_pipeline_fallback.test_unknown_agent_action_sends_fallback[unknown]
+- integrations.test_pipeline_fallback.test_unknown_agent_action_sends_fallback[None]
+- integrations.test_pipeline_fallback.test_unknown_tool_sends_fallback
+- integrations.test_pipeline_fallback.test_calendar_lookup_failure_sends_fallback
+- integrations.test_recovery_availability.test_full_day_and_bounds
+- integrations.test_recovery_availability.test_same_day_pagination
+- integrations.test_recovery_booking_state.test_semantic_draft_classifier_uses_current_turn_only
+- integrations.test_recovery_conversation.test_language_fallback[Bokra fathen?-arabizi]
+- integrations.test_recovery_conversation.test_language_fallback[Tyb feke taatene more info-arabizi]
+- integrations.test_recovery_conversation.test_language_fallback[Et vous \xeates ouverts le dimanche ?-fr]
+- integrations.test_recovery_conversation.test_language_fallback[\u0628\u062f\u064a \u0627\u062d\u0643\u064a in English-en]
+- integrations.test_recovery_conversation.test_language_fallback[\u0634\u0648 \u0639\u0646\u062f\u0643\u0646\u061f-ar]
+- integrations.test_recovery_conversation.test_classifier_uncertainty_is_read[RECALL-True]
+- integrations.test_recovery_conversation.test_classifier_uncertainty_is_read[READ-False]
+- integrations.test_recovery_conversation.test_classifier_uncertainty_is_read[RECALL and READ-False]
+- integrations.test_recovery_conversation.test_classifier_uncertainty_is_read[None-False]
+- integrations.test_recovery_conversation.test_prompt_distinguishes_discussion_and_bookings
+- integrations.test_recovery_integration.test_group_result_uses_current_language_without_mutation[en]
+- integrations.test_recovery_integration.test_group_result_uses_current_language_without_mutation[ar]
+- integrations.test_recovery_integration.test_group_result_uses_current_language_without_mutation[fr]
+- integrations.test_recovery_integration.test_group_result_uses_current_language_without_mutation[arabizi]
+- integrations.test_recovery_integration.test_group_result_preserves_stored_language_when_no_override
+- integrations.test_recovery_r6_consent.test_contextual_consent_strict_label_and_no_history[APPROVE-True]
+- integrations.test_recovery_r6_consent.test_contextual_consent_strict_label_and_no_history[ APPROVE\n-True]
+- integrations.test_recovery_r6_consent.test_contextual_consent_strict_label_and_no_history[OTHER-False]
+- integrations.test_recovery_r6_consent.test_contextual_consent_strict_label_and_no_history[None-False]
+- integrations.test_recovery_r6_consent.test_contextual_consent_strict_label_and_no_history[APPROVE OTHER-False]
+- integrations.test_recovery_r6_integrity.test_numeric_clock_is_validation_only[\u0669:\u0663\u0660-09:30]
+- integrations.test_recovery_r6_integrity.test_numeric_clock_is_validation_only[\u06f1\u06f1:\u06f3\u06f0-11:30]
+- integrations.test_recovery_r6_integrity.test_numeric_clock_is_validation_only[09:30 or 11:30-None]
+- integrations.test_recovery_r6_integrity.test_numeric_clock_is_validation_only[7:30-07:30]
+- integrations.test_recovery_r6_integrity.test_model_state_is_local_without_mutating_canonical_data
+- integrations.test_recovery_r6_integrity.test_conflicting_deferred_time_is_not_overwritten
+- integrations.test_ticket3_pagination.test_next_availability_range_starts_after_last_offered_day
+- integrations.test_ticket4_calendar.test_calendar_http_retries_transient_get
+- integrations.test_ticket4_calendar.test_calendar_http_does_not_retry_unsafe_post
+- integrations.test_ticket4_calendar.test_calendar_http_does_not_retry_permanent_error
+- integrations.test_ticket4_calendar.test_google_idempotency_key_stable
+- integrations.test_ticket4_calendar.test_outlook_uses_stable_transaction_id
+- integrations.test_ticket4_calendar.test_google_recovers_matching_409
+- integrations.test_ticket4_calendar.test_google_rejects_mismatched_409
+- integrations.test_tool_dispatcher_replies.test_every_tool_has_context_and_formatter
+- integrations.test_tool_dispatcher_replies.test_empty_availability_has_clear_reply
+- integrations.test_tool_dispatcher_replies.test_booking_reply_does_not_expose_model_representation
+- integrations.test_tool_dispatcher_replies.test_clarification_text_is_preserved
+- integrations.test_tool_dispatcher_replies.test_unknown_tool_is_rejected
+- integrations.test_tool_dispatcher_replies.test_agent_cannot_override_tenant_context
+- integrations.test_transaction_replies.test_localized_authoritative_cancellation[en-Your appointment has been cancelled.]
+- integrations.test_transaction_replies.test_localized_authoritative_cancellation[ar-\u062a\u0645 \u0625\u0644\u063a\u0627\u0621 \u0645\u0648\u0639\u062f\u0643.]
+- integrations.test_transaction_replies.test_localized_authoritative_cancellation[fr-Votre rendez-vous a \xe9t\xe9 annul\xe9.]
+- integrations.test_transaction_replies.test_localized_authoritative_cancellation[arabizi-Tam elgha2 maw3adak.]
+
+## 13. Final Automated Verification - December 9, 2026
+
+This section supersedes the earlier Version B test totals.
+
+- Version A: 334/334 passed on December 7.
+- Version B: 628/628 passed on December 9.
+- Failures: 0.
+- Errors: 0.
+- Skipped: 0.
+- Ruff and Black pre-commit hooks: passed.
+- Previously skipped same-day booking test: passed.
+
+Tested Version B Git tree:
+243c42d4fc43944e9de79be2e7caebfccc276865
+
+Formatting and lint cleanup changed 80 compared files
+relative to the initial recovery source.
+
+The cleanup included localized lint exceptions and
+restoration of pytest fixture imports removed during
+automatic lint fixes. An initial pass added 100 noqa
+directives. These exceptions remain reviewable
+technical debt.
+
+The full regression suite passed after fixture repair.
+
+Raw QA reports and clinic_model_probe.py remain local.
+
+The results establish automated regression success,
+not live integration or production approval.
+
+Final manual security review and reviewer acceptance
+remain required. No production deployment is authorized.

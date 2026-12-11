@@ -5,8 +5,8 @@ from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
-from bookings.models import BlockedDate, Booking
-from integrations.calendar.base import TimeSlot
+from bookings.models import BlockedDate, Booking, EmergencyClosure
+from integrations.calendar.base import CalendarProviderError, TimeSlot
 from integrations.calendar.registry import get_calendar_provider
 from integrations.models import CalendarConnection
 
@@ -39,7 +39,42 @@ def _working_hours_for_date(working_hours: dict, day: date):
     short_name = day.strftime("%a").lower()
     full_name = day.strftime("%A").lower()
 
-    return normalized.get(short_name) or normalized.get(full_name)
+    hours = normalized.get(short_name, normalized.get(full_name))
+
+    if not hours:
+        return []
+
+    if (
+        isinstance(hours, (list, tuple))
+        and len(hours) == 2
+        and all(isinstance(value, str) for value in hours)
+    ):
+        hours = [hours]
+
+    if not isinstance(hours, (list, tuple)):
+        raise ValueError("Invalid working hours")
+
+    intervals = []
+
+    for interval in hours:
+        if not isinstance(interval, (list, tuple)) or len(interval) != 2:
+            raise ValueError("Invalid working interval")
+
+        opening = _parse_working_time(interval[0])
+        closing = _parse_working_time(interval[1])
+
+        if opening >= closing:
+            raise ValueError("Invalid opening or closing time")
+
+        intervals.append((opening, closing))
+
+    intervals.sort()
+
+    for previous, current in zip(intervals, intervals[1:]):
+        if previous[1] > current[0]:
+            raise ValueError("Overlapping working intervals")
+
+    return intervals
 
 
 def _merge_intervals(intervals):
@@ -61,8 +96,49 @@ def _merge_intervals(intervals):
     return merged
 
 
+def external_busy(tenant, date_range):
+    if tenant.calendar_provider == "internal":
+        return []
+    buffer = timedelta(minutes=tenant.booking_buffer_minutes)
+    connection = (
+        CalendarConnection.objects.filter(tenant=tenant)
+        .select_related("tenant")
+        .first()
+    )
+    if connection is None:
+        if tenant.calendar_provider != "internal":
+            raise CalendarProviderError(
+                "Configured external calendar is not connected."
+            )
+        return []
+    if (
+        tenant.calendar_provider != "internal"
+        and connection.provider != tenant.calendar_provider
+    ):
+        raise CalendarProviderError(
+            "Configured external calendar provider does not match."
+        )
+    provider = get_calendar_provider(connection)
+    if provider is None:
+        if tenant.calendar_provider != "internal":
+            raise CalendarProviderError(
+                "Configured external calendar provider is unsupported."
+            )
+        return []
+    return provider.get_busy_intervals(
+        connection,
+        TimeSlot(start=date_range.start - buffer, end=date_range.end + buffer),
+    )
+
+
 def compute_available_slots(
-    tenant, service, date_range, not_before=None
+    tenant,
+    service,
+    date_range,
+    not_before=None,
+    *,
+    exclude_booking_id=None,
+    external_intervals=None,
 ) -> list[TimeSlot]:
     """Compute real appointment availability for a tenant and date range.
 
@@ -97,32 +173,30 @@ def compute_available_slots(
         ).values_list("date", flat=True)
     )
 
-    confirmed_bookings = list(
-        Booking.objects.filter(
+    bookings = Booking.objects.filter(
+        tenant=tenant,
+        status=Booking.Status.CONFIRMED,
+        scheduled_start__lt=range_end + buffer,
+        scheduled_end__gt=range_start - buffer,
+    )
+    if exclude_booking_id is not None:
+        bookings = bookings.exclude(pk=exclude_booking_id)
+    confirmed_bookings = list(bookings.order_by("scheduled_start"))
+
+    external_busy_intervals = (
+        external_busy(tenant, TimeSlot(range_start, range_end))
+        if external_intervals is None
+        else external_intervals
+    )
+
+    emergency_intervals = list(
+        EmergencyClosure.objects.filter(
             tenant=tenant,
-            status=Booking.Status.CONFIRMED,
-            scheduled_start__lt=range_end + buffer,
-            scheduled_end__gt=range_start - buffer,
-        ).order_by("scheduled_start")
+            reopened_at__isnull=True,
+            interval_start__lt=range_end,
+            interval_end__gt=range_start,
+        ).values_list("interval_start", "interval_end")
     )
-
-    external_busy_intervals = []
-
-    calendar_connection = (
-        CalendarConnection.objects.filter(tenant=tenant)
-        .select_related("tenant")
-        .first()
-    )
-
-    if calendar_connection is not None:
-        provider = get_calendar_provider(calendar_connection)
-
-        if provider is not None:
-            external_busy_intervals = provider.get_busy_intervals(
-                calendar_connection,
-                TimeSlot(start=range_start - buffer, end=range_end + buffer),
-            )
-
     available_slots = []
     working_hours = tenant.working_hours or DEFAULT_WORKING_HOURS
     current_date = first_date
@@ -132,116 +206,137 @@ def compute_available_slots(
             current_date += timedelta(days=1)
             continue
 
-        hours = _working_hours_for_date(working_hours, current_date)
+        exceptions = working_hours.get("exceptions", {})
 
-        if not hours or len(hours) != 2:
-            current_date += timedelta(days=1)
-            continue
+        if current_date.isoformat() in exceptions:
 
-        opening_time = _parse_working_time(hours[0])
-        closing_time = _parse_working_time(hours[1])
+            day_hours = exceptions[current_date.isoformat()]
 
-        window_start = datetime.combine(
-            current_date,
-            opening_time,
-            tzinfo=tenant_timezone,
-        )
-        window_end = datetime.combine(
-            current_date,
-            closing_time,
-            tzinfo=tenant_timezone,
-        )
-
-        if window_end <= window_start:
-            current_date += timedelta(days=1)
-            continue
-
-        window_start = max(window_start, range_start)
-        window_end = min(window_end, range_end)
-
-        if window_start >= window_end:
-            current_date += timedelta(days=1)
-            continue
-
-        busy_intervals = []
-
-        for booking in confirmed_bookings:
-            booking_start = _to_tenant_timezone(
-                booking.scheduled_start,
-                tenant_timezone,
-            )
-            booking_end = _to_tenant_timezone(
-                booking.scheduled_end,
-                tenant_timezone,
+            hours = _working_hours_for_date(
+                {current_date.strftime("%a").lower(): day_hours},
+                current_date,
             )
 
-            busy_start = booking_start - buffer
-            busy_end = booking_end + buffer
+        else:
 
-            if busy_start < window_end and busy_end > window_start:
-                busy_intervals.append(
-                    (
-                        max(busy_start, window_start),
-                        min(busy_end, window_end),
-                    )
+            hours = _working_hours_for_date(working_hours, current_date)
+
+        for opening_time, closing_time in hours:
+            window_start = datetime.combine(
+                current_date,
+                opening_time,
+                tzinfo=tenant_timezone,
+            )
+            window_end = datetime.combine(
+                current_date,
+                closing_time,
+                tzinfo=tenant_timezone,
+            )
+
+            if window_end <= window_start:
+                continue
+
+            window_start = max(window_start, range_start)
+            window_end = min(window_end, range_end)
+
+            if window_start >= window_end:
+                continue
+
+            busy_intervals = [
+                (max(window_start, a), min(window_end, b))
+                for a, b in emergency_intervals
+                if a < window_end and b > window_start
+            ]
+
+            for booking in confirmed_bookings:
+                booking_start = _to_tenant_timezone(
+                    booking.scheduled_start,
+                    tenant_timezone,
+                )
+                booking_end = _to_tenant_timezone(
+                    booking.scheduled_end,
+                    tenant_timezone,
                 )
 
-        for external_interval in external_busy_intervals:
-            external_start = _to_tenant_timezone(
-                external_interval.start,
-                tenant_timezone,
-            )
-            external_end = _to_tenant_timezone(
-                external_interval.end,
-                tenant_timezone,
-            )
+                busy_start = booking_start - buffer
+                busy_end = booking_end + buffer
 
-            busy_start = external_start - buffer
-            busy_end = external_end + buffer
-
-            if busy_start < window_end and busy_end > window_start:
-                busy_intervals.append(
-                    (
-                        max(busy_start, window_start),
-                        min(busy_end, window_end),
+                if busy_start < window_end and busy_end > window_start:
+                    busy_intervals.append(
+                        (
+                            max(busy_start, window_start),
+                            min(busy_end, window_end),
+                        )
                     )
+
+            for external_interval in external_busy_intervals:
+                external_start = _to_tenant_timezone(
+                    external_interval.start,
+                    tenant_timezone,
+                )
+                external_end = _to_tenant_timezone(
+                    external_interval.end,
+                    tenant_timezone,
                 )
 
-        busy_intervals = _merge_intervals(busy_intervals)
+                busy_start = external_start - buffer
+                busy_end = external_end + buffer
 
-        free_intervals = []
-        free_start = window_start
-
-        for busy_start, busy_end in busy_intervals:
-            if free_start < busy_start:
-                free_intervals.append((free_start, busy_start))
-
-            free_start = max(free_start, busy_end)
-
-        if free_start < window_end:
-            free_intervals.append((free_start, window_end))
-
-        for interval_start, interval_end in free_intervals:
-            slot_start = interval_start
-
-            while slot_start + duration <= interval_end:
-                slot_end = slot_start + duration
-
-                available_slots.append(
-                    TimeSlot(
-                        start=slot_start,
-                        end=slot_end,
+                if busy_start < window_end and busy_end > window_start:
+                    busy_intervals.append(
+                        (
+                            max(busy_start, window_start),
+                            min(busy_end, window_end),
+                        )
                     )
-                )
 
-                slot_start = slot_end + buffer
+            busy_intervals = _merge_intervals(busy_intervals)
+
+            free_intervals = []
+            free_start = window_start
+
+            for busy_start, busy_end in busy_intervals:
+                if free_start < busy_start:
+                    free_intervals.append((free_start, busy_start))
+
+                free_start = max(free_start, busy_end)
+
+            if free_start < window_end:
+                free_intervals.append((free_start, window_end))
+
+            for interval_start, interval_end in free_intervals:
+                slot_start = interval_start
+
+                while slot_start + duration <= interval_end:
+                    slot_end = slot_start + duration
+
+                    available_slots.append(
+                        TimeSlot(
+                            start=slot_start,
+                            end=slot_end,
+                        )
+                    )
+
+                    slot_start = slot_end + buffer
 
         current_date += timedelta(days=1)
-
     if not_before is not None:
         minimum_start = _to_tenant_timezone(not_before, tenant_timezone)
+        minimum_start += timedelta(
+            minutes=getattr(tenant, "minimum_booking_notice_minutes", 0)
+        )
+
+        today = timezone.now().astimezone(tenant_timezone).date()
+
+        allow_same_day = getattr(tenant, "allow_same_day_booking", True)
+        horizon = getattr(tenant, "maximum_booking_horizon_days", 0)
+
         available_slots = [
-            slot for slot in available_slots if slot.start >= minimum_start
+            slot
+            for slot in available_slots
+            if slot.start >= minimum_start
+            and (allow_same_day or slot.start.date() > today)
+            and (not horizon or slot.start.date() <= today + timedelta(days=horizon))
         ]
 
     return available_slots

@@ -1,4 +1,5 @@
 {% extends "staff/base.html" %}
+{% load tenant_time tz %}
 
 {% block title %}Conversations{% endblock %}
 
@@ -71,7 +72,7 @@
                         </span>
                     </td>
                     <td class="whitespace-nowrap px-6 py-5 text-[#66746b]">
-                        {{ conversation.last_message_at|date:"Y-m-d H:i"|default:"-" }}
+                        {% localtime off %}{{ conversation.last_message_at|tenant_time:conversation.tenant|date:"Y-m-d H:i"|default:"-" }}{% endlocaltime %}
                     </td>
                     <td class="px-6 py-5 text-right">
                         <a href="{% url 'conversation-detail' conversation.pk %}"

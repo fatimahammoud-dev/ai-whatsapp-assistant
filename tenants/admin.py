@@ -1,11 +1,19 @@
 # Register your models here.
 from django.contrib import admin
 
+from tenants.admin_lock import TenantConfigurationLockMixin
+from tenants.configuration_forms import TenantConfigurationForm
 from tenants.models import Tenant
 
 
 @admin.register(Tenant)
-class TenantAdmin(admin.ModelAdmin):
+class TenantAdmin(
+    TenantConfigurationLockMixin,
+    admin.ModelAdmin,
+):
+    configuration_is_tenant = True
+    form = TenantConfigurationForm
+
     list_display = (
         "business_name",
         "vertical",

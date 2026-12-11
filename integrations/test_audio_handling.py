@@ -126,7 +126,7 @@ def test_transcribe_audio_message_persists_transcript(
     )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_audio_webhook_transcribes_before_buffering(
     monkeypatch,
     rf,

@@ -7,13 +7,31 @@ from integrations.tasks import process_buffered_messages
 from integrations.tools.availability import TimeSlot
 
 
+def _ef_pipeline_namespace(*args, **kwargs):
+    """Model the Conversation refresh contract in isolated pipeline unit tests."""
+    from unittest.mock import Mock
+
+    value = SimpleNamespace(*args, **kwargs)
+    if all(hasattr(value, field) for field in ("tenant_id", "end_user_id", "status")):
+        if not hasattr(value, "refresh_from_db"):
+            value.refresh_from_db = Mock(name="refresh_from_db")
+        # Legacy fixtures did not need language settings before localized fallback.
+        tenant = getattr(value, "tenant", None)
+        customer = getattr(value, "end_user", None)
+        if tenant is not None and not hasattr(tenant, "language_defaults"):
+            tenant.language_defaults = []
+        if customer is not None and not hasattr(customer, "preferred_language"):
+            customer.preferred_language = ""
+    return value
+
+
 def _fake_conversation():
-    return SimpleNamespace(
+    return _ef_pipeline_namespace(
         pk=303,
         tenant_id=101,
         end_user_id=202,
-        tenant=SimpleNamespace(pk=101, timezone="UTC"),
-        end_user=SimpleNamespace(
+        tenant=_ef_pipeline_namespace(pk=101, timezone="UTC"),
+        end_user=_ef_pipeline_namespace(
             pk=202,
             phone_number="96170123456",
         ),
@@ -24,7 +42,7 @@ def _fake_conversation():
 
 
 def _message(conversation, content):
-    return SimpleNamespace(
+    return _ef_pipeline_namespace(
         content=content,
         conversation=conversation,
         conversation_id=conversation.pk,

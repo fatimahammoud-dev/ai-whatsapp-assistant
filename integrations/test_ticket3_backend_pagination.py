@@ -12,7 +12,14 @@ from tenants.models import Tenant
 
 
 @pytest.mark.django_db
-def test_rejection_searches_after_last_offered_day(monkeypatch):
+@pytest.mark.parametrize(
+    "tool_args",
+    [
+        {"different_day": True},
+        {"different_day": True, "next_options": True},
+    ],
+)
+def test_rejection_searches_after_last_offered_day(monkeypatch, tool_args):
     tenant = Tenant.objects.create(
         business_name="Pagination Test",
         vertical=Tenant.Vertical.DOCTOR,
@@ -30,7 +37,9 @@ def test_rejection_searches_after_last_offered_day(monkeypatch):
         status=Conversation.Status.AWAITING_USER,
         pending_intent_state={
             "intent": "booking",
+            "date": "2026-10-22",
             "last_offered_date": "2026-10-22",
+            "search_cursor_date": "2026-10-22",
             "offered_slots": [],
         },
     )
@@ -39,7 +48,7 @@ def test_rejection_searches_after_last_offered_day(monkeypatch):
     agent.respond.return_value = AgentResponse(
         action="tool_call",
         tool="check_availability",
-        tool_args={"next_options": True},
+        tool_args=tool_args,
     )
 
     captured = {}

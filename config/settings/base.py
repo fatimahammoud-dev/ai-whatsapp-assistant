@@ -225,6 +225,12 @@ MAILERS = {
 # Celery / Redis
 REDIS_URL = env("REDIS_URL", default="redis://redis:6379/0")
 CELERY_BROKER_URL = REDIS_URL
+CELERY_BEAT_SCHEDULE = {
+    "reconcile-inbound-and-outbound": {
+        "task": "integrations.tasks.reconcile_messages",
+        "schedule": 30.0,
+    },
+}
 
 # Conversational agent / OpenRouter
 AGENT_BACKEND = env("AGENT_BACKEND", default="mock")

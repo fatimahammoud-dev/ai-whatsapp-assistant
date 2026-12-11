@@ -1,7 +1,11 @@
 import json
 import logging
+from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+from django.utils import timezone
 
 from conversations.models import Message
 
@@ -109,10 +113,35 @@ def _log_successful_outbound_message(conversation, text, whatsapp_message_id):
     )
 
 
-def send_text_message(
-    conversation,
-    text,
-):
+@dataclass(frozen=True)
+class Submission:
+    status: str
+    error: str = ""
+    provider_id: str | None = None
+    retry_after: int = 0
+
+
+def _http_failure(code, headers, tenant_id):
+    logger.error("WhatsApp send rejected status=%s tenant_id=%s", code, tenant_id)
+    retry_after = (headers or {}).get("Retry-After", "0")
+    try:
+        delay = int(retry_after)
+    except ValueError:
+        try:
+            delay = int(
+                (parsedate_to_datetime(retry_after) - timezone.now()).total_seconds()
+            )
+        except (TypeError, ValueError, OverflowError):
+            delay = 0
+    retry = code == 429 or 500 <= code < 600
+    return Submission(
+        "pending" if retry else "failed",
+        f"http_{code}",
+        retry_after=max(0, min(delay, 86400)),
+    )
+
+
+def submit_text(conversation, text):
     """Send one WhatsApp text message for the given tenant.
 
     Failure policy:
@@ -121,12 +150,17 @@ def send_text_message(
     tenant = conversation.tenant
     to_phone_number = conversation.end_user.phone_number
 
-    if not tenant.phone_number_id or not tenant.whatsapp_access_token:
+    if (
+        not tenant.is_active
+        or conversation.end_user.tenant_id != tenant.pk
+        or not tenant.phone_number_id
+        or not tenant.whatsapp_access_token
+    ):
         logger.error(
             "Cannot send WhatsApp message: missing tenant credentials " "tenant_id=%s",
             tenant.pk,
         )
-        return False
+        return Submission("failed", "configuration")
 
     access_token = _access_token_text(tenant)
 
@@ -162,13 +196,9 @@ def send_text_message(
             status = response.getcode()
 
             if not 200 <= status < 300:
-                logger.error(
-                    "WhatsApp Cloud API returned non-2xx response "
-                    "status=%s tenant_id=%s",
-                    status,
-                    tenant.pk,
+                return _http_failure(
+                    status, getattr(response, "headers", None), tenant.pk
                 )
-                return False
 
             response_data = json.loads(response.read())
             messages = response_data.get("messages", [])
@@ -179,33 +209,26 @@ def send_text_message(
             )
 
     except HTTPError as exc:
-        logger.error(
-            "WhatsApp Cloud API returned non-2xx response " "status=%s tenant_id=%s",
-            exc.code,
-            tenant.pk,
-        )
-        return False
+        return _http_failure(exc.code, exc.headers, tenant.pk)
+    except (TimeoutError, URLError, OSError, ValueError, AttributeError):
+        return Submission("unknown", "unverified_response")
+    if (
+        not isinstance(whatsapp_message_id, str)
+        or not 0 < len(whatsapp_message_id) <= 255
+    ):
+        return Submission("unknown", "missing_provider_id")
+    return Submission("sent", provider_id=whatsapp_message_id)
 
-    except TimeoutError as exc:
-        logger.error(
-            "WhatsApp Cloud API request timed out tenant_id=%s reason=%s",
-            tenant.pk,
-            exc,
-        )
-        return False
 
-    except URLError as exc:
-        logger.error(
-            "WhatsApp Cloud API request failed tenant_id=%s reason=%s",
-            tenant.pk,
-            exc.reason,
-        )
-        return False
+def send_text_message(conversation, text):
+    """Record accepted synchronous sends for callers outside durable processing."""
+    from integrations.work import current_claim, finish
 
-    _log_successful_outbound_message(
-        conversation,
-        text,
-        whatsapp_message_id,
-    )
-
-    return True
+    if current_claim.get():
+        finish(conversation, text)
+        return True
+    result = submit_text(conversation, text)
+    if result.status == "sent":
+        _log_successful_outbound_message(conversation, text, result.provider_id)
+        return True
+    return False

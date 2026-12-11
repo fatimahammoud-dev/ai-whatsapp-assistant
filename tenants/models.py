@@ -8,6 +8,10 @@ class Tenant(models.Model):
     class Vertical(models.TextChoices):
         DOCTOR = "doctor", "Doctor"
         LAWYER = "lawyer", "Lawyer"
+        DENTAL = "dental", "Dental Clinic"
+        BEAUTY = "beauty", "Beauty Center"
+        LASER = "laser", "Laser Center"
+        SALON = "salon", "Salon"
         OTHER = "other", "Other"
 
     class CalendarProvider(models.TextChoices):
@@ -40,9 +44,24 @@ class Tenant(models.Model):
         default=CalendarProvider.INTERNAL,
     )
 
+    public_phone = models.CharField(max_length=32, blank=True)
+    public_email = models.EmailField(blank=True)
+    public_address = models.TextField(blank=True)
+    parking_information = models.TextField(blank=True)
+    business_description = models.TextField(blank=True)
+
+    allow_same_day_booking = models.BooleanField(default=True)
+    minimum_booking_notice_minutes = models.PositiveIntegerField(default=0)
+    maximum_booking_horizon_days = models.PositiveIntegerField(default=0)
+
     working_hours = models.JSONField(default=dict)
     default_slot_duration_minutes = models.PositiveIntegerField(default=30)
     booking_buffer_minutes = models.PositiveIntegerField(default=0)
+
+    allow_customer_cancellation = models.BooleanField(default=True)
+    allow_customer_rescheduling = models.BooleanField(default=True)
+    cancellation_notice_minutes = models.PositiveIntegerField(default=0)
+    rescheduling_notice_minutes = models.PositiveIntegerField(default=0)
 
     subscription_tier = models.CharField(
         max_length=20,

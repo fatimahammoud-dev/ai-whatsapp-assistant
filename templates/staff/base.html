@@ -1,156 +1,26 @@
 {% load static %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}Staff Portal{% endblock %} | AI WhatsApp Assistant</title>
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'staff/staff.css' %}">
-</head>
-
-<body class="min-h-screen">
-
-{% if request.user.is_authenticated %}
-<div class="staff-layout min-h-screen" data-staff-layout>
-
-    <div class="staff-overlay" data-sidebar-overlay aria-hidden="true"></div>
-
-    <aside id="staff-sidebar"
-           class="staff-sidebar staff-sidebar-responsive"
-           aria-label="Workspace sidebar"
-           data-sidebar>
-
-        <div class="mb-8 flex items-center justify-between gap-3">
-            <a href="{% url 'dashboard' %}" class="staff-brand flex min-w-0 items-center gap-3">
-            <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#d8e5d8] text-sm font-extrabold text-[#102b24]">
-                WA
-            </span>
-            <span class="staff-sidebar-label text-base font-extrabold leading-tight text-white">
-                AI WhatsApp<br>Assistant
-            </span>
-            </a>
-
-            <button type="button"
-                    class="staff-mobile-close"
-                    data-sidebar-close
-                    aria-label="Close navigation">
-                <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"
-                     viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M18 6 6 18M6 6l12 12"/>
-                </svg>
-            </button>
-        </div>
-
-        <p class="staff-sidebar-label mb-4 text-xs font-bold uppercase tracking-widest text-[#93b4a2]">
-            Workspace
-        </p>
-
-        <nav aria-label="Staff navigation" class="staff-sidebar-nav">
-
-            <a href="{% url 'dashboard' %}" class="staff-nav-link" title="Dashboard"
-               {% if request.resolver_match.url_name == 'dashboard' %}aria-current="page"{% endif %}>
-                <svg class="staff-icon" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="3" y="3" width="7" height="7" rx="1.5"/>
-                    <rect x="14" y="3" width="7" height="7" rx="1.5"/>
-                    <rect x="3" y="14" width="7" height="7" rx="1.5"/>
-                    <rect x="14" y="14" width="7" height="7" rx="1.5"/>
-                </svg>
-                <span class="staff-sidebar-label">Dashboard</span>
-            </a>
-
-            <a href="{% url 'conversation-list' %}" class="staff-nav-link" title="Conversations"
-               {% if request.resolver_match.url_name == 'conversation-list' or request.resolver_match.url_name == 'conversation-detail' %}aria-current="page"{% endif %}>
-                <svg class="staff-icon" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3 8.5 8.5 0 0 1 21 11.5Z"/>
-                    <path d="M8 10h9M8 14h6"/>
-                </svg>
-                <span class="staff-sidebar-label">Conversations</span>
-            </a>
-
-            <a href="{% url 'booking-list' %}" class="staff-nav-link" title="Bookings"
-               {% if request.resolver_match.url_name == 'booking-list' %}aria-current="page"{% endif %}>
-                <svg class="staff-icon" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="3" y="5" width="18" height="16" rx="2"/>
-                    <path d="M7 3v4M17 3v4M3 10h18"/>
-                </svg>
-                <span class="staff-sidebar-label">Bookings</span>
-            </a>
-
-            <a href="{% url 'staff-integrations' %}" class="staff-nav-link" title="Integrations"
-               {% if request.resolver_match.url_name == 'staff-integrations' %}aria-current="page"{% endif %}>
-                <svg class="staff-icon" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/>
-                    <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>
-                </svg>
-                <span class="staff-sidebar-label">Integrations</span>
-            </a>
-
-        </nav>
-
-        <div class="staff-sidebar-footer mt-8 border-t border-white/15 pt-6">
-            <p class="staff-sidebar-label mb-4 truncate text-sm font-semibold text-white">
-                {{ request.user.username }}
-            </p>
-
-            <form method="post" action="{% url 'logout' %}">
-                {% csrf_token %}
-                <button type="submit" class="staff-nav-link w-full text-left" title="Log out">
-                    <svg class="staff-icon" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                        <path d="m16 17 5-5-5-5M21 12H9"/>
-                    </svg>
-                    <span class="staff-sidebar-label">Log out</span>
-                </button>
-            </form>
-        </div>
-
-    </aside>
-
-    <div class="staff-main min-w-0">
-
-        <header class="border-b border-[#e5e9e3] bg-white/90 px-5 py-4 sm:px-8 lg:px-10">
-            <div class="flex items-center justify-between gap-4">
-                <div class="flex min-w-0 items-center gap-3">
-                    <button type="button"
-                            class="staff-menu-button"
-                            data-sidebar-toggle
-                            aria-controls="staff-sidebar"
-                            aria-expanded="false"
-                            aria-label="Open navigation">
-                        <svg class="h-5 w-5" fill="none" stroke="currentColor"
-                             stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M4 7h16M4 12h16M4 17h16"/>
-                        </svg>
-                    </button>
-                    <span class="text-xs font-bold uppercase tracking-widest text-[#547263]">
-                        Staff Portal
-                    </span>
-                </div>
-                <span class="rounded-full bg-[#eaf1e9] px-4 py-2 text-xs font-bold text-[#173d32]">
-                    {{ request.user.username }}
-                </span>
-            </div>
-        </header>
-
-        <main id="main-content" class="mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
-            {% block content %}{% endblock %}
-        </main>
-
-    </div>
-</div>
-
-{% else %}
-
-<main id="main-content" class="mx-auto w-full max-w-7xl px-5 py-10 sm:px-8">
-    {% block guest_content %}{% endblock %}
-</main>
-
-{% endif %}
-
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}Workspace{% endblock %} | AI WhatsApp Assistant</title>
+<link rel="stylesheet" href="{% static 'staff/staff.css' %}"><link rel="stylesheet" href="{% static 'accounts/phase_g.css' %}"><link rel="stylesheet" href="{% static 'accounts/unified.css' %}"><script src="{% static 'accounts/unified.js' %}" defer></script></head><body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+{% if request.user.is_authenticated %}<div class="staff-layout" data-staff-layout><div class="staff-overlay" data-sidebar-overlay aria-hidden="true"></div><aside id="staff-sidebar" class="staff-sidebar staff-sidebar-responsive" aria-label="Workspace sidebar" data-sidebar>
+<div class="brand-row"><a class="staff-brand" href="{% url 'dashboard' %}" aria-label="AI WhatsApp Assistant dashboard"><span class="brand-mark">WA</span><span class="staff-sidebar-label brand-name">AI WhatsApp<span>Assistant</span></span></a><button type="button" class="staff-mobile-close" data-sidebar-close aria-label="Close navigation">×</button></div>
+<nav class="staff-sidebar-nav" aria-label="Main navigation"><p class="nav-heading staff-sidebar-label">Workspace</p>
+{% if request.user.tenant_id and request.user.tenant.is_active and request.user.role == 'owner' or request.user.tenant_id and request.user.tenant.is_active and request.user.role == 'staff' %}
+<a class="staff-nav-link" href="{% url 'dashboard' %}" title="Dashboard" {% if active_nav == "dashboard" or request.resolver_match.url_name == "dashboard" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg><span class="staff-sidebar-label">Dashboard</span></a>
+<a class="staff-nav-link" href="{% url 'phase-g-inbox' %}" title="Conversations" {% if active_nav == "conversations" or request.resolver_match.url_name == "conversation-list" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8 9 9 0 0 1-4-.9L3 20l1.9-5A8 8 0 1 1 20 11z M8 10h8 M8 14h5"/></svg><span class="staff-sidebar-label">Conversations</span></a>
+<a class="staff-nav-link" href="{% url 'phase-g-bookings' %}" title="Bookings" {% if active_nav == "bookings" or request.resolver_match.url_name == "booking-list" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v17H5z M8 8h8 M8 12h8 M8 16h5"/></svg><span class="staff-sidebar-label">Bookings</span></a>
+<a class="staff-nav-link" href="{% url 'phase-g-calendar' %}" title="Calendar" {% if active_nav == "calendar" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18v15H3z M7 3v6 M17 3v6 M3 11h18"/></svg><span class="staff-sidebar-label">Calendar</span></a>
+<a class="staff-nav-link" href="{% url 'phase-g-customers' %}" title="Customers" {% if active_nav == "customers" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-3a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v3 M16 14a4 4 0 0 1 4 4v3 M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0"/></svg><span class="staff-sidebar-label">Customers</span></a>
+<p class="nav-heading staff-sidebar-label">Management</p>
+<a class="staff-nav-link" href="{% url 'phase-g-integrations' %}" title="Integrations" {% if active_nav == "integrations" or request.resolver_match.url_name == "staff-integrations" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2 M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></svg><span class="staff-sidebar-label">Integrations</span></a>
+<a class="staff-nav-link" href="{% url 'phase-g-settings-index' %}" title="Settings" {% if active_nav == "settings" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg><span class="staff-sidebar-label">Settings</span></a>
+{% else %}<a class="staff-nav-link" href="{% url 'dashboard' %}" title="Dashboard" {% if active_nav == "dashboard" or request.resolver_match.url_name == "dashboard" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg><span class="staff-sidebar-label">Dashboard</span></a>
+<a class="staff-nav-link" href="{% url 'conversation-list' %}" title="Conversations" {% if active_nav == "conversations" or request.resolver_match.url_name == "conversation-list" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8 9 9 0 0 1-4-.9L3 20l1.9-5A8 8 0 1 1 20 11z M8 10h8 M8 14h5"/></svg><span class="staff-sidebar-label">Conversations</span></a>
+<a class="staff-nav-link" href="{% url 'booking-list' %}" title="Bookings" {% if active_nav == "bookings" or request.resolver_match.url_name == "booking-list" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v17H5z M8 8h8 M8 12h8 M8 16h5"/></svg><span class="staff-sidebar-label">Bookings</span></a>
+<a class="staff-nav-link" href="{% url 'staff-integrations' %}" title="Integrations" {% if active_nav == "integrations" or request.resolver_match.url_name == "staff-integrations" %}aria-current="page"{% endif %}><svg class="staff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2 M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></svg><span class="staff-sidebar-label">Integrations</span></a>{% if request.user.is_superuser or request.user.is_staff %}<a class="staff-nav-link" href="{% url 'admin:index' %}" title="Administration"><span aria-hidden="true">⚙</span><span class="staff-sidebar-label">Administration</span></a>{% endif %}{% endif %}
+</nav><div class="staff-sidebar-footer"><div class="account-block"><span class="account-avatar">{{ request.user.username|slice:':1'|upper }}</span><div class="staff-sidebar-label account-name"><strong>{{ request.user.tenant.business_name|default:request.user.username }}</strong><small>{{ request.user.username }} · {{ request.user.get_role_display }}</small></div></div><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="staff-nav-link logout-link" title="Log out"><svg class="staff-icon" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" aria-hidden="true"><path d="M9 21H4V3h5M10 12h11m-5-5 5 5-5 5"/></svg><span class="staff-sidebar-label">Log out</span></button></form></div></aside>
+<div class="staff-main"><header class="app-topbar"><div class="topbar-left"><button type="button" class="staff-menu-button" data-sidebar-toggle aria-controls="staff-sidebar" aria-expanded="false" aria-label="Open navigation"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><span class="topbar-label">{{ request.user.tenant.business_name|default:'Workspace' }}</span></div><span class="topbar-user">{{ request.user.get_role_display }}<span aria-hidden="true"> · </span>{{ request.user.username }}</span></header><main id="main-content" class="app-main">{% block content %}{% endblock %}</main></div></div>
+{% else %}<main id="main-content" class="guest-main">{% block guest_content %}{% endblock %}</main>{% endif %}
 <script>
 (function () {
     "use strict";
@@ -306,5 +176,4 @@
 })();
 </script>
 
-</body>
-</html>
+</body></html>

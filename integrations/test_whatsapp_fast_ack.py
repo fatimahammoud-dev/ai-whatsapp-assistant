@@ -77,7 +77,7 @@ def _signature_for(body):
     return f"sha256={digest}"
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @override_settings(META_APP_SECRET=APP_SECRET)
 def test_webhook_persists_message_buffers_processing_and_returns_200(
     client,
@@ -115,7 +115,7 @@ def test_webhook_persists_message_buffers_processing_and_returns_200(
     )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @override_settings(META_APP_SECRET=APP_SECRET)
 def test_audio_without_media_reference_is_not_buffered(
     client,
@@ -149,9 +149,9 @@ def test_audio_without_media_reference_is_not_buffered(
     buffer_mock.assert_not_called()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @override_settings(META_APP_SECRET=APP_SECRET)
-def test_buffer_failure_rolls_back_message_and_retry_succeeds(
+def test_buffer_failure_preserves_work_and_duplicate_does_not_enqueue_twice(
     client,
     tenant,
     inbound_payload,
@@ -173,10 +173,10 @@ def test_buffer_failure_rolls_back_message_and_retry_succeeds(
             HTTP_X_HUB_SIGNATURE_256=signature,
         )
 
-    assert failed_response.status_code == 500
+    assert failed_response.status_code == 200
     failed_buffer.assert_called_once()
 
-    assert not Message.objects.filter(
+    assert Message.objects.filter(
         whatsapp_message_id=MESSAGE_ID,
     ).exists()
 
@@ -195,8 +195,9 @@ def test_buffer_failure_rolls_back_message_and_retry_succeeds(
         whatsapp_message_id=MESSAGE_ID,
     )
 
-    retry_buffer.assert_called_once_with(
-        tenant.pk,
-        saved_message.conversation.end_user_id,
-        saved_message.pk,
+    retry_buffer.assert_not_called()
+    from integrations.models import InboundWork
+
+    assert (
+        InboundWork.objects.filter(message=saved_message, status="pending").count() == 1
     )

@@ -21,7 +21,7 @@ def _signature_for(body):
 @override_settings(META_APP_SECRET=APP_SECRET)
 @pytest.mark.django_db
 def test_whatsapp_webhook_accepts_valid_signature(client, monkeypatch):
-    body = b'{"object":"whatsapp_business_account"}'
+    body = b'{"object":"whatsapp_business_account","entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"123456"},"messages":[{"id":"wamid.signature-test","from":"96170123456","type":"text","text":{"body":"Hello"}}]}}]}]}'  # noqa: E501
 
     monkeypatch.setattr(
         "integrations.views._resolve_whatsapp_context",
@@ -45,7 +45,7 @@ def test_whatsapp_webhook_accepts_valid_signature(client, monkeypatch):
 
 @override_settings(META_APP_SECRET=APP_SECRET)
 def test_whatsapp_webhook_rejects_missing_signature(client):
-    body = b'{"object":"whatsapp_business_account"}'
+    body = b'{"object":"whatsapp_business_account","entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"123456"},"messages":[{"id":"wamid.signature-test","from":"96170123456","type":"text","text":{"body":"Hello"}}]}}]}]}'  # noqa: E501
 
     response = client.generic(
         "POST",
@@ -59,7 +59,7 @@ def test_whatsapp_webhook_rejects_missing_signature(client):
 
 @override_settings(META_APP_SECRET=APP_SECRET)
 def test_whatsapp_webhook_rejects_invalid_signature(client):
-    body = b'{"object":"whatsapp_business_account"}'
+    body = b'{"object":"whatsapp_business_account","entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"123456"},"messages":[{"id":"wamid.signature-test","from":"96170123456","type":"text","text":{"body":"Hello"}}]}}]}]}'  # noqa: E501
 
     response = client.generic(
         "POST",

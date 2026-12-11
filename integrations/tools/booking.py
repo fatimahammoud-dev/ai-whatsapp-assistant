@@ -1,16 +1,10 @@
 """Booking creation tool used by the conversational agent pipeline."""
 
-import logging
-
 from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 
-from bookings.models import Booking
-from integrations.calendar.registry import get_calendar_provider
-from integrations.models import CalendarConnection
+from bookings.models import Booking, Service
 from integrations.tools.availability import compute_available_slots
-
-logger = logging.getLogger(__name__)
 
 SLOT_CONFLICT_CONSTRAINTS = {
     "exclude_overlapping_confirmed_bookings",
@@ -35,53 +29,6 @@ def _is_deadlock(exc: OperationalError) -> bool:
     """Return whether PostgreSQL aborted the operation because of a deadlock."""
     cause = exc.__cause__
     return getattr(cause, "sqlstate", None) == DEADLOCK_DETECTED_SQLSTATE
-
-
-def _sync_external_calendar(booking, tenant, slot, service) -> None:
-    """Add the confirmed internal booking to an external calendar when configured."""
-    connection = (
-        CalendarConnection.objects.filter(tenant=tenant)
-        .select_related("tenant")
-        .first()
-    )
-
-    if connection is None:
-        return
-
-    provider = get_calendar_provider(connection)
-
-    if provider is None:
-        return
-
-    summary = service.name if service is not None else "Appointment"
-
-    try:
-        from integrations.calendar.google import GoogleCalendarProvider
-        from integrations.calendar.outlook import OutlookCalendarProvider
-
-        if isinstance(provider, (GoogleCalendarProvider, OutlookCalendarProvider)):
-            external_event_id = provider.create_event(
-                connection,
-                slot,
-                summary,
-                idempotency_key=f"booking-{booking.pk}",
-            )
-        else:
-            external_event_id = provider.create_event(
-                connection,
-                slot,
-                summary,
-            )
-    except Exception:
-        logger.error(
-            "External calendar event creation failed " "booking_id=%s tenant_id=%s",
-            booking.pk,
-            tenant.pk,
-        )
-        return
-
-    booking.external_event_id = external_event_id
-    booking.save(update_fields=["external_event_id"])
 
 
 def create_booking(tenant, end_user, slot, service) -> Booking:
@@ -116,6 +63,23 @@ def create_booking(tenant, end_user, slot, service) -> Booking:
                     type(tenant).objects.select_for_update().get(pk=tenant.pk)
                 )
 
+                if not locked_tenant.is_active:
+                    raise SlotUnavailableError("Business is inactive.")
+
+                if service is not None:
+                    service = (
+                        Service.objects.select_for_update()
+                        .filter(
+                            pk=service.pk,
+                            tenant=locked_tenant,
+                            is_active=True,
+                        )
+                        .first()
+                    )
+
+                    if service is None:
+                        raise SlotUnavailableError("Service is unavailable.")
+
                 available_slots = compute_available_slots(
                     tenant=locked_tenant,
                     service=service,
@@ -138,6 +102,49 @@ def create_booking(tenant, end_user, slot, service) -> Booking:
                     scheduled_start=slot.start,
                     scheduled_end=slot.end,
                     status=Booking.Status.CONFIRMED,
+                    service_name_at_booking=service.name if service else "",
+                    price_at_booking=service.price if service else None,
+                    currency_at_booking=service.currency if service else "",
+                )
+
+                # Legacy trusted callers use the same durable outbox as proposals.
+                # No external event is created in this transaction or via an
+                # ephemeral post-commit callback.
+                from bookings.lifecycle import _snapshot
+                from bookings.models import BookingChange, BookingOperation
+                from integrations.calendar_sync import sync_binding
+
+                after = _snapshot(booking)
+                sync = (
+                    "internal"
+                    if locked_tenant.calendar_provider == "internal"
+                    else "pending"
+                )
+                op = BookingOperation.objects.create(
+                    tenant=locked_tenant,
+                    end_user=end_user,
+                    kind="create",
+                    idempotency_key=f"legacy-create:{booking.pk}",
+                    target=booking,
+                    status="succeeded",
+                    expires_at=timezone.now(),
+                    payload={},
+                    result={
+                        "outcome": "created",
+                        "booking_id": booking.pk,
+                        **after,
+                        "sync": sync,
+                    },
+                )
+                BookingChange.objects.create(
+                    operation=op,
+                    booking=booking,
+                    before={},
+                    after=after,
+                    provider=locked_tenant.calendar_provider,
+                    sync_status=sync,
+                    sync_available_at=timezone.now(),
+                    **sync_binding(locked_tenant),
                 )
 
             break
@@ -156,23 +163,5 @@ def create_booking(tenant, end_user, slot, service) -> Booking:
                 continue
 
             raise
-
-    def sync_after_commit():
-        try:
-            _sync_external_calendar(
-                booking=booking,
-                tenant=tenant,
-                slot=slot,
-                service=service,
-            )
-        except Exception:
-            logger.error(
-                "External calendar synchronization failed "
-                "booking_id=%s tenant_id=%s",
-                booking.pk,
-                tenant.pk,
-            )
-
-    transaction.on_commit(sync_after_commit)
 
     return booking

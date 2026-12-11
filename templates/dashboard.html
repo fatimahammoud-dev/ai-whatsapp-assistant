@@ -1,4 +1,5 @@
 {% extends "staff/base.html" %}
+{% load tenant_time tz %}
 
 {% block title %}Dashboard{% endblock %}
 
@@ -121,7 +122,7 @@
                         </div>
                     </div>
                     <time class="rounded-xl bg-[#f4f6f2] px-4 py-2 text-sm font-semibold text-[#395645]">
-                        {{ booking.scheduled_start|date:"Y-m-d H:i" }}
+                        {% localtime off %}{{ booking.scheduled_start|tenant_time:booking.tenant|date:"Y-m-d H:i" }}{% endlocaltime %}
                     </time>
                 </div>
             {% empty %}

@@ -1,10 +1,12 @@
-﻿"""
+"""
 URL configuration for config project.
 """
 
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
+from django.urls import include as _phase_g_include
+from django.urls import path as _phase_g_path
 from django.views.generic import RedirectView
 
 from accounts.views import dashboard_home, staff_integrations
@@ -64,3 +66,7 @@ urlpatterns = [
         name="booking-list",
     ),
 ]
+
+# Phase G: additive tenant workspace; existing routes are preserved.
+
+urlpatterns += [_phase_g_path("workspace/", _phase_g_include("accounts.phase_g"))]

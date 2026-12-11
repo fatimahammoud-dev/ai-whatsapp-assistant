@@ -29,6 +29,18 @@ def test_platform_admin_can_onboard_tenant_through_django_admin(client):
             "working_hours": '{"monday": [["09:00", "17:00"]]}',
             "default_slot_duration_minutes": "30",
             "booking_buffer_minutes": "0",
+            "allow_customer_cancellation": "on",
+            "allow_customer_rescheduling": "on",
+            "cancellation_notice_minutes": "0",
+            "rescheduling_notice_minutes": "0",
+            "allow_same_day_booking": "on",
+            "minimum_booking_notice_minutes": "0",
+            "maximum_booking_horizon_days": "0",
+            "public_phone": "",
+            "public_email": "",
+            "public_address": "",
+            "parking_information": "",
+            "business_description": "",
             "subscription_tier": Tenant.SubscriptionTier.TRIAL,
             "monthly_conversation_quota": "100",
             "memory_enabled": "on",
@@ -41,7 +53,11 @@ def test_platform_admin_can_onboard_tenant_through_django_admin(client):
         },
     )
 
-    assert tenant_response.status_code == 302
+    assert tenant_response.status_code == 302, (
+        tenant_response.context["adminform"].form.errors
+        if tenant_response.status_code == 200
+        else tenant_response.status_code
+    )
 
     tenant = Tenant.objects.get(business_name="Pilot Clinic")
 
@@ -57,7 +73,11 @@ def test_platform_admin_can_onboard_tenant_through_django_admin(client):
         },
     )
 
-    assert service_response.status_code == 302
+    assert service_response.status_code == 302, (
+        service_response.context["adminform"].form.errors
+        if service_response.status_code == 200
+        else service_response.status_code
+    )
 
     service = Service.objects.get(
         tenant=tenant,

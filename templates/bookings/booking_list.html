@@ -1,4 +1,5 @@
 {% extends "staff/base.html" %}
+{% load tenant_time tz %}
 
 {% block title %}Bookings{% endblock %}
 
@@ -52,7 +53,7 @@
                         </td>
 
                         <td class="px-6 py-5 font-medium text-[#4f6156]">
-                            {{ booking.scheduled_start|date:"M d, Y - H:i" }}
+                            {% localtime off %}{{ booking.scheduled_start|tenant_time:booking.tenant|date:"M d, Y - H:i" }}{% endlocaltime %}
                         </td>
 
                         <td class="px-6 py-5">

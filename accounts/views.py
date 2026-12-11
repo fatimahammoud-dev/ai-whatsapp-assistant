@@ -2,6 +2,7 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
 from django.utils import timezone
 
+from accounts import phase_g
 from bookings.models import Booking
 from integrations.models import CalendarConnection
 from tenants.models import Tenant
@@ -9,6 +10,9 @@ from tenants.models import Tenant
 
 @login_required
 def dashboard_home(request):
+    if request.user.tenant_id and request.user.role in ("owner", "staff"):
+        return phase_g.home(request)
+
     upcoming_bookings = Booking.objects.none()
 
     if request.user.tenant_id:
@@ -31,6 +35,9 @@ def dashboard_home(request):
 
 @login_required
 def staff_integrations(request):
+    if request.user.tenant_id and request.user.role in ("owner", "staff"):
+        return phase_g.integrations(request)
+
     connection = None
 
     if request.user.tenant_id:

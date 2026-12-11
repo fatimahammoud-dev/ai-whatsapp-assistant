@@ -51,7 +51,16 @@ def test_valid_tool_arguments_are_accepted(name, arguments):
     validate_tool_arguments(name, arguments)
 
 
-def test_multiple_tool_calls_are_rejected(monkeypatch):
+@pytest.mark.parametrize(
+    ("second", "count", "accepted"),
+    [
+        ("get_customer_bookings", 2, True),
+        ("create_booking", 2, False),
+        ("check_availability", 5, False),
+        ("unknown", 2, False),
+    ],
+)
+def test_only_bounded_read_batches_are_accepted(monkeypatch, second, count, accepted):
     client = Mock()
 
     tool_call = SimpleNamespace(
@@ -65,7 +74,12 @@ def test_multiple_tool_calls_are_rejected(monkeypatch):
         choices=[
             SimpleNamespace(
                 message=SimpleNamespace(
-                    tool_calls=[tool_call, tool_call],
+                    tool_calls=[tool_call] * (count - 1)
+                    + [
+                        SimpleNamespace(
+                            function=SimpleNamespace(name=second, arguments="{}")
+                        )
+                    ],
                     content=None,
                 )
             )
@@ -90,8 +104,12 @@ def test_multiple_tool_calls_are_rejected(monkeypatch):
         pending_intent_state={},
     )
 
-    with pytest.raises(ValueError, match="Multiple tool calls"):
-        agent.respond(conversation, [])
+    if accepted:
+        result = agent.respond(conversation, [])
+        assert [call.tool for call in result.calls] == ["check_availability", second]
+    else:
+        with pytest.raises(ValueError):
+            agent.respond(conversation, [])
 
 
 @pytest.mark.parametrize("value", [True, False])
